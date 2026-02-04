@@ -88,7 +88,7 @@ match_spp_clean<- aggregate(
 #P. nanus is included in all country lists but C. torquatus is not. 
 #We manually add C. torquatus range so that final list contains 3569 species among five countries.
 
-writeVector(match_spp, paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_BL_MCEPB_3569.gpkg"), overwrite=TRUE)
+writeVector(match_spp2, paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_BL_MCEPB_3569.gpkg"), overwrite=TRUE)
 
 
 #HBW for all countries is the best match for global ranges. While by spatial overlapping with all countries boundaries we get
