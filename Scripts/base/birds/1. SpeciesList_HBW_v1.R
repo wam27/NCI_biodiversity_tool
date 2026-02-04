@@ -50,39 +50,49 @@ Global_Ranges <- vect(global_gpkg_path, layer = "all_species")
 #What is the most reliable list?
 #Official list, SACC, HBW, Avilist?
 
-HBW_CO<-read.csv(paste0("/Lists/List of Birds/HBW-Birdlife/HBW_Colombia.csv")) #2060
-HBW_EC<-read.csv(paste0("/Lists/List of Birds/HBW-Birdlife/HBW_Ecuador.csv")) #1759
-HBW_PE<-read.csv(paste0("/Lists/List of Birds/HBW-Birdlife/HBW_Peru.csv")) #1964
-HBW_BO<-read.csv(paste0("/Lists/List of Birds/HBW-Birdlife/HBW_Bolivia.csv")) #1497
-HBW_ME<-read.csv(paste0("/Lists/List of Birds/HBW-Birdlife/HBW_Mexico.csv")) #1162
+HBW_CO<-read.csv(paste0("Data/Lists/List of Birds/HBW-Birdlife/HBW_Colombia.csv")) #2060
+HBW_EC<-read.csv(paste0("Data/Lists/List of Birds/HBW-Birdlife/HBW_Ecuador.csv")) #1759
+HBW_PE<-read.csv(paste0("Data/Lists/List of Birds/HBW-Birdlife/HBW_Peru.csv")) #1964
+HBW_BO<-read.csv(paste0("Data/Lists/List of Birds/HBW-Birdlife/HBW_Bolivia.csv")) #1497
+HBW_ME<-read.csv(paste0("Data/Lists/List of Birds/HBW-Birdlife/HBW_Mexico.csv")) #1162
 
 
 HBW_ALL<- rbind(HBW_CO,
                 HBW_EC,
                 HBW_PE,
                 HBW_BO,
-                HBW_ME)
-HBW_ALL<- unique(HBW_ALL, by="sci_name")   #3568 with 6118 ranges
+                HBW_ME) 
 
+
+HBW_ALL_df<- data.frame(sci_name=unique(HBW_ALL$Scientific.name))  #3570 species
 
 #############  C. COMPARE DATABASES #############
 
 #Are all country ranges ok? Is there any missing range?
 #Global to Country List
 
-match_spp<- Global_Ranges[Global_Ranges$sci_name %in% HBW_ALL$Scientific.name]
+match_spp<- Global_Ranges[Global_Ranges$sci_name %in% HBW_ALL_df$sci_name]  #6118 ranges
+match_spp2 <- rbind(match_spp,Global_Ranges[Global_Ranges$sci_name == "Celeus torquatus", ]) #6119 ranges
+
 
 # 2. Remove duplicates
 match_spp_clean<- aggregate(
-  match_spp,                            
+  match_spp2,                            
   by="sci_name",
   fun= "first"
-)
+)                                                                           #3569
 
-writeVector(match_spp, paste0("/Ranges/BIRDS_HBW_Birdlife/species/HBW_BL_ALL.gpkg"), overwrite=TRUE)
+#Two additional species did not match with ranges: Celeus occientalis (Celeus torquatus occidentalis) and Pyrocephalus dubius (Pyrocephalus nanus dubius). 
+#They are recently treated as subspecies of C. torquatus and P. nanus respectively. 
+#We follow most recent treatments considering only species level taxonomy. 
+#P. nanus is included in all country lists but C. torquatus is not. 
+#We manually add C. torquatus range so that final list contains 3569 species among five countries.
+
+writeVector(match_spp, paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_BL_MCEPB_3569.gpkg"), overwrite=TRUE)
 
 
-#HBW for all countries is the best match for global ranges. 
+#HBW for all countries is the best match for global ranges. While by spatial overlapping with all countries boundaries we get
+#3473 spp with HBW country lists we get 3569 spp.
 
 #Global ranges for Colombia contain 2059 out of 2060 ranges.
 #The only missing species is Celeus occidentalis which appears as C. torquatus.
