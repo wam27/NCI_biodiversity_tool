@@ -74,15 +74,13 @@ HBW_ALL_df<- data.frame(sci_name=unique(HBW_ALL$Scientific.name))  #3570 species
 match_spp<- Global_Ranges[Global_Ranges$sci_name %in% HBW_ALL_df$sci_name]  #6118 ranges
 match_spp2 <- rbind(match_spp,Global_Ranges[Global_Ranges$sci_name == "Celeus torquatus", ]) #6119 ranges
 
-#Get only those ranges touching all countries limits
-country_limits <- vect("Data/CountryBoundaries/MCEPB.gpkg")
-country_limits_buff <- buffer(country_limits, width = 1000)
 
-
-match_spp3 <- relate(match_spp2, country_limits, relation="intersects")
-match_spp4 <- match_spp2[match_spp3]     
-
-N_spp<-length(unique(match_spp4$sci_name))                                                  #3569 spp
+# 2. Remove duplicates
+match_spp_clean<- aggregate(
+  match_spp2,                            
+  by="sci_name",
+  fun= "first"
+)                                                                           #3569
 
 #Two additional species did not match with ranges: Celeus occientalis (Celeus torquatus occidentalis) and Pyrocephalus dubius (Pyrocephalus nanus dubius). 
 #They are recently treated as subspecies of C. torquatus and P. nanus respectively. 
