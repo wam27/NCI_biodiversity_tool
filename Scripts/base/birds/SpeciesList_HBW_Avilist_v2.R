@@ -31,7 +31,7 @@ setwd("D:/Projects2026/NCI_2026/")
 #### 1. LOAD DATA ####
 ####
 
-HBW_ALL <- vect("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_BL_ALL.gpkg")      #Birds
+HBW_ALL <- vect("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg")      #Birds
 HBW_ALL_df<- values(HBW_ALL)
 HBW_ALL_df_unique<-HBW_ALL_df%>%
   distinct(sci_name)
@@ -44,12 +44,18 @@ get_elevation <- dget("Scripts/base/get_elevation_iucn_v1.R")
 
 
 # Inicializar todas las columnas nuevas primero
+info_df$sis_id<- NA
+info_df$order<- NA
+info_df$family<- NA
+info_df$comm_name<- NA
 info_df$min_elev <- NA
 info_df$max_elev <- NA
 info_df$systems <- NA
 info_df$category <- NA
 info_df$population_trend <- NA
 info_df$habitats <- NA
+info_df$migration <- NA
+info_df$url <- NA
 
 tic()
 # Aplicar a todas las filas
@@ -65,12 +71,18 @@ for (i in 1:nrow(info_df)) {
   
   resultado <- get_elevation(genus, species)
   
+  info_df$sis_id[i] <- resultado$sis_id
+  info_df$order[i] <- resultado$order
+  info_df$family[i] <- resultado$family
+  info_df$comm_name[i] <- resultado$comm_name
   info_df$min_elev[i] <- resultado$min_elev
   info_df$max_elev[i] <- resultado$max_elev
   info_df$systems[i] <- resultado$systems
   info_df$category[i] <- resultado$category
   info_df$population_trend[i] <- resultado$population_trend
   info_df$habitats[i] <- resultado$habitats
+  info_df$migration[i] <- resultado$migration
+  info_df$url <-  resultado$url
   
   toc()
 }
@@ -108,7 +120,7 @@ Avilist_BL <- Avilist %>%
       TRUE ~ NA_character_
     )
   ) %>%
-  select(-match_sci, -match_common, -Target_scientific)                            #3417
+  select(-match_sci, -match_common, -Target_scientific)                            #3418
 
 
 
@@ -135,7 +147,7 @@ Avilist_BL3<- Avilist %>%
 Avilist_BL3$Scientific_name_BL <- Avilist_BL3$Subspecies                          #### 126 species match based on Avilist subspecies     
 
 #Bind matching lists
-Avilist_BL4<- rbind(Avilist_BL,Avilist_BL2,Avilist_BL3)                           #### 3559 species harmonized HBW and Avilist!!!
+Avilist_BL4<- rbind(Avilist_BL,Avilist_BL2,Avilist_BL3)                           #### 3560 species harmonized HBW and Avilist!!!
 
 Avilist_BL5 <- Avilist_BL4%>%
   left_join(info_df2,by= c("Scientific_name_BL"="sci_name"))
@@ -182,5 +194,5 @@ HBW_ALL_MCEPB_FULL$max_elev[is.na(HBW_ALL_MCEPB_FULL$max_elev)] <- 0
 #Save matching species
 HBW_ALL_MCEPB_FULL <- HBW_ALL_MCEPB_FULL |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
-write.csv(HBW_ALL_MCEPB_FULL,"Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3559.csv")
+write.csv(HBW_ALL_MCEPB_FULL,"Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3560.csv")
 

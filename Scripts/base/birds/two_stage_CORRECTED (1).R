@@ -205,7 +205,6 @@ geometry_check_ULTRA_FAST <- function(file_info, protected_areas, bbox_exts) {
       
       
       # --- LOAD & CROP RASTERS TO CLUSTERS ONLY ---
-      r_list <- list()
       
       paths <- file_info$path
       
@@ -229,8 +228,6 @@ geometry_check_ULTRA_FAST <- function(file_info, protected_areas, bbox_exts) {
             
             # Fast existence check
             if (any(values(ri_mask) == 1, na.rm=TRUE)) return(TRUE)
-          } else {
-          next
           }
         }
       }
@@ -248,8 +245,7 @@ geometry_check_ULTRA_FAST <- function(file_info, protected_areas, bbox_exts) {
       return(any(relate(v, protected_areas, "intersects")))
     }
     
-  }, error = function(e) {message("ERROR OCCURRED:")
-    message(e)
+  }, error = function(e) {
     return(NA)
   })
 }
@@ -402,7 +398,7 @@ two_stage_screening_FAST <- function(species_table,
     
     if (use_ultra_fast) {
       intersects <- geometry_check_ULTRA_FAST(file_info_list[[idx]], 
-                                               protected_areas, cluster_bboxes)
+                                               protected_areas, bbox_exts)
     } else {
       intersects <- geometry_check_FAST(file_info_list[[idx]], protected_areas)
     }
@@ -520,7 +516,7 @@ results <- two_stage_screening_FAST(
 # print(intersecting$sciname)
 # 
 # # Save results
-write.csv(results, "Data/AOHs/all_results_FAST.csv", row.names = FALSE)
+write.csv(results, "Data/AOHs/all_results_FAST_v2.csv", row.names = FALSE)
 # write.csv(intersecting, "intersecting_species_FAST.csv", row.names = FALSE)
 
 # ============================================================================
