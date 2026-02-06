@@ -1,22 +1,28 @@
-#..............................................................................
-#..............................................................................
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 #########################  BIODIVERSITY TOOL  #################################
 
-#..............................................................................
-#..............................................................................
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+#THIS IS THE SECOND PART on a series of instances for the NCI Biodiversity Tool project.
 #This tool will show biodiversity indicators within protected areas in the 
 #Tropical Andes. We will get info on species richness, biodiversity indicators, 
 #and threats.
 
+
+#...............................................................................
+#................... BIRDS  ....................................................
+#...............................................................................
+
 #GOAL
+#Get ecological data from IUCN rredlist package.
 #Harmonize HBW ranges with Avilist checklist to work with both taxonomies
 #For doing this, I do a direct scientific name and common name matching, and 
 #finally a subspecies matching.
 
-#At the end I extract ecological data from IUCN rredlist package to perform AOH
-#analyses.
+#At the end I extract ecological data from BIRDBASE
 
 
 library(terra)
