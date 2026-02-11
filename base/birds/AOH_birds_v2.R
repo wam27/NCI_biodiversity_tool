@@ -8,6 +8,7 @@ library(stringr)
 library(pbapply)
 library(rredlist)
 library(tictoc)
+library(purrr)
 
 # Set up the environment
 setwd("D:/Projects2026/NCI_2026/")
@@ -22,10 +23,10 @@ areas <- expanse(HBW_ALL_MCEPB_eq, unit="m")
 
 results_df <- data.frame(
   sci_name = HBW_ALL_MCEPB_eq$sci_name,
-  seasonal = HBW_ALL_MCEPB_eq$seasonal,
+ # seasonal = HBW_ALL_MCEPB_eq$seasonal,
   area_m2 = areas
 ) |>
-  dplyr::group_by(sci_name,seasonal) |> #dplyr::group_by(sci_name) |> #dplyr::group_by(sci_name,seasonal) |> #
+  dplyr::group_by(sci_name) |> #dplyr::group_by(sci_name,seasonal) |> #
   dplyr::summarise(Area_km2 = round(sum(area_m2)/1e6,1))
 
 write.csv(results_df,"Data/AOHs/Birds_Areas_seasonal.csv")
@@ -45,9 +46,6 @@ results_df2 <- results_df %>%
 ###########################################################
 ###########################################################
 ###########################################################
-
-
-library(purrr)
 
 #Get IUCN id for every species
 
@@ -154,14 +152,17 @@ for (i in seq_len(nrow(results_df2))) {
   if (sp2 %in% names(L1_lookup)) {
     r <- rast(L1_lookup[[sp2]])
     results_df2$AOH_km2_L[i] <-
-      global(cellSize(r,unit="km") * r, "sum", na.rm=TRUE)[1,1]
+      expanse(r, unit="km", zones=NULL)[[2]]
     
   } else if (sp2 %in% names(L2_lookup)) {
     rs <- lapply(L2_lookup[[sp2]], rast)
     results_df2$AOH_km2_L[i] <-
-      sum(sapply(rs, \(r) global(cellSize(r,unit="km") * r, "sum", na.rm=TRUE)[1,1]))
+      sum(sapply(rs, \(r) expanse(r, unit="km", zones=NULL)[[2]]))
   }
+  
+  write.csv(results_df2,"Data/AOHs/Birds_ENM_AOH.csv")
+  
 }
 
-write.csv(results_df2,"Data/AOHs/Birds_ENM_AOH.csv")
+
 

@@ -60,9 +60,30 @@ country_limits_buff <- buffer(country_limits, width = 1000)
 #________________________________________________________
 
 match_spp <- relate(Global_Ranges, country_limits_buff, relation="intersects")
-match_spp2 <- Global_Ranges[match_spp]                                                   #4700 ranges
+match_spp2 <- Global_Ranges[match_spp]                                                    #4700 ranges
 
-print(length(unique(match_spp2$sci_name)))                                              #3473 spp
+print(length(unique(match_spp2$sci_name)))                                                #3473 spp
 
-writeVector(match_spp2, paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg"), overwrite=TRUE)
+writeVector(match_spp2, paste0(
+  "Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg"), overwrite=TRUE)
+
+
+#Filter Extant, Native, and Migratory species only
+HBW_ALL_ENM <- match_spp2[match_spp2$presence == 1 &
+                            match_spp2$origin == 1 &
+                            match_spp2$seasonal <= 3]
+
+writeVector(HBW_ALL_ENM, 
+            "Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_ENM_3441.gpkg", 
+            overwrite=TRUE)                                                                #3441 species    
+
+#Filter anything else
+HBW_ALL_else<-match_spp2[!(match_spp2$presence == 1 &
+                             match_spp2$origin == 1 &
+                             match_spp2$seasonal <= 3)]                                         
+
+writeVector(HBW_ALL_else, 
+            "Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_else_494.gpkg", 
+            overwrite=TRUE)                                                                #494 species
+
 

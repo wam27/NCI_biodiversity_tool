@@ -35,7 +35,7 @@ HBW_ENR_NCI <- vect(paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/Birds_ENR_NCI
 
 
 #Load eBird records
-f_ebd <- "Data/Occurrences/eBird/ebd_relOct-2025/ebd_relOct-2025.txt/ebd_relOct-2025.txt"
+f_ebd <- "Data/Occurrences/eBird/ebd_relOct-2025/ebd_relOct-2025.txt"
 ebd <- auk_ebd(f_ebd)
 
 # report.table <- report.table[,-1]
@@ -47,7 +47,7 @@ report.table <- data.frame(SciName = character(),
 
 
 tic()
-for (i in 66:length(targets)){
+for (i in 1331:length(targets)){
   has.error <- tryCatch({
     
     start.time <- Sys.time()
@@ -60,35 +60,30 @@ for (i in 66:length(targets)){
     
     spp.bl <- HBW_ENR_NCI[HBW_ENR_NCI$sci_name == sci.name.BL, ]
     
-    ebd_sp <- ebd %>%
-      auk_species(sci.name, taxonomy_version = 2025) %>%
-      auk_complete() %>%
-      auk_filter(
-        paste0("Data/Occurrences/eBird/eBird_text/", sp_code[i], "_ebird.txt"),
-        overwrite = TRUE
-      ) %>%
-      read_ebd()
+    ebd_sp <- read.csv(paste0("Data/Occurrences/eBird/eBird_text2/", sp_code[i], "_ebird.txt"), sep = "\t")
     
     ebd_sp <- ebd_sp %>%
-      filter(approved == "TRUE") %>%
+      filter(APPROVED == 1) %>%
       rename(
-        decimalLatitude = latitude,
-        decimalLongitude = longitude
+        decimalLatitude = LATITUDE,
+        decimalLongitude = LONGITUDE
       )
     
-    ebd_sp <- subset(ebd_sp, !(protocol_name == "Traveling" & 
-                                 (duration_minutes > 180 | 
-                                    effort_distance_km > 3)
+    ebd_sp <- subset(ebd_sp, !(PROTOCOL.NAME == "Traveling" & 
+                                 (DURATION.MINUTES > 180 | 
+                                    EFFORT.DISTANCE.KM > 3)
                                ))
     
     ebd_sp <- ebd_sp[,colSums(is.na(ebd_sp))==0]
     
     ebd_sp <- ebd_sp %>%
-      mutate(year = year(observation_date)) %>%
-      mutate(url = paste0("https://ebird.org/checklist/", checklist_id)) %>%
-      mutate(keep = ifelse((protocol_name == "Historical" | protocol_name == "Incidental"),"N","Y"))
+      mutate(year = year(OBSERVATION.DATE)) %>%
+      mutate(url = paste0("https://ebird.org/checklist/", SAMPLING.EVENT.IDENTIFIER)) %>%
+      mutate(keep = ifelse((PROTOCOL.NAME == "Historical" | PROTOCOL.NAME == "Incidental"),"N","Y"))
     
     species <- subset(ebd_sp, keep=="Y")
+    
+    write.csv(species, paste0("Data/Occurrences/eBird/eBird_text2/filtered/", sp_code[i], "_ebird.txt"))
 
     alpha.hull <- alphahull(points = species, 
                         polygon = spp.bl, 
@@ -102,7 +97,7 @@ for (i in 66:length(targets)){
     
     alpha.hull_vect <- vect(alpha.hull)
     
-    writeVector(alpha.hull_vect, paste0("Scratch/AlphaHull/",sp_code[i],"_hull_",round(alpha/1000),".gpkg"), overwrite=TRUE)
+    writeVector(alpha.hull_vect, paste0("Scratch/AlphaHull2/",sp_code[i],"_hull_",round(alpha/1000),".gpkg"), overwrite=TRUE)
 
     end.time <- Sys.time()
     report.table[i,toc()] <- end.time - start.time
