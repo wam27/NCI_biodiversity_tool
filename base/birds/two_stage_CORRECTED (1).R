@@ -496,7 +496,7 @@ get_intersecting <- function(results) {
 # Set up the environment
 setwd("D:/Projects2026/NCI_2026/")
 
-species_table <- read.csv("Data/AOHs/Birds_AOH.csv", fileEncoding = "latin1")
+species_table <- read.csv("Data/AOHs/Birds_ENM_AOH.csv", fileEncoding = "latin1")
 NCI_CA <- vect(paste0("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")) #Area de Conservación
 protected_areas<-NCI_CA
 
@@ -509,6 +509,8 @@ results <- two_stage_screening_FAST(
 
 
 
+
+
 # 
 # # Get intersecting species
 # intersecting <- get_intersecting(results)
@@ -516,7 +518,7 @@ results <- two_stage_screening_FAST(
 # print(intersecting$sciname)
 # 
 # # Save results
-write.csv(results, "Data/AOHs/all_results_FAST_v2.csv", row.names = FALSE)
+write.csv(results, "Data/AOHs/all_results_FAST_v3.csv", row.names = FALSE)
 # write.csv(intersecting, "intersecting_species_FAST.csv", row.names = FALSE)
 
 # ============================================================================
