@@ -79,7 +79,7 @@ country_limits <- vect("Data/CountryBoundaries/MCEPB.gpkg")
 country_limits_buff <- buffer(country_limits, width = 1000)
 
 
-match_spp3 <- relate(match_spp2, country_limits, relation="intersects")
+match_spp3 <- relate(match_spp2, country_limits_buff, relation="intersects")
 match_spp4 <- match_spp2[match_spp3]     
 
 N_spp<-length(unique(match_spp4$sci_name))                                                  #3569 spp
