@@ -165,6 +165,8 @@ all_countries<- rbind(gadm_col2,
                       gadm_per,
                       gadm_bol,
                       gadm_mex)
+all_countries[1, 1] <- "COL"
+all_countries[1, 2] <- "Colombia"
 
 all_countries <- aggregate(all_countries, dissolve = TRUE)
 

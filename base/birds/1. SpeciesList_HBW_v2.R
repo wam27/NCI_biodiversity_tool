@@ -52,7 +52,7 @@ global_gpkg_path <- "Data/Ranges/BIRDS_HBW_Birdlife/species/BOTW_2025.gpkg"
 Global_Ranges <- vect(global_gpkg_path, layer = "all_species")
 
 # 2. Get countries limits
-country_limits <- vect("Data/CountryBoundaries/MCEPB.gpkg")
+country_limits <- vect("Data/CountryBoundaries/MCEPB_diss.gpkg")
 country_limits_buff <- buffer(country_limits, width = 1000)
 
 #________________________________________________________

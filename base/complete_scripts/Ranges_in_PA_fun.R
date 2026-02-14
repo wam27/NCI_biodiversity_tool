@@ -25,7 +25,7 @@ require(terra)
 #---------------------------- ALL ---------------------------------------------
 #______________________________________________________________________________
 
-RANGES_NCI <- function(ranges, spp_name, NCI, pol_output = NA) {
+RANGES_NCI <- function(ranges, spp_name, NCI) {
   
   # Ensure unique PA identifier
   if (!"ca_id" %in% names(NCI)) {
@@ -57,27 +57,19 @@ RANGES_NCI <- function(ranges, spp_name, NCI, pol_output = NA) {
   # Join PA attributes
   spp_pa_df <- spp_pa_df |>
     left_join(as.data.frame(NCI), by = "ca_id")
+    
+  NCI_merged <- aggregate(NCI)
+  in_pa <- relate(ranges, NCI_merged, relation = "intersects")
+  aoi_ranges <- ranges[in_pa]
   
   # Total species intersecting any PA
-  spp_n <- n_distinct(rel_df$sci_name)
-  
-  # Optional: export ranges intersecting merged PA geometry
-  if (!is.na(pol_output)) {
-    
-    NCI_merged <- aggregate(NCI)
-    in_pa <- relate(ranges, NCI_merged, relation = "intersects")
-    
-    writeVector(
-      ranges[in_pa],
-      pol_output,
-      overwrite = TRUE
-    )
-  }
+  spp_n <- n_distinct(aoi_ranges$sci_name)
   
   # Return outputs
   return(list(
     spp_n = spp_n,
-    spp_pa_df = spp_pa_df
+    spp_pa_df = spp_pa_df,
+    aoi_ranges= aoi_ranges
   ))
 }
 
