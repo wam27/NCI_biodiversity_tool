@@ -56,7 +56,7 @@ process_species <- function(i) {
     # Execute AU K filter without read_ebd() for speed
     auk_species(ebd, sp, taxonomy_version = 2025) %>%
       auk_complete() %>%
-      auk_filter(output_file, overwrite = TRUE)
+      auk_filter(output_file, overwrite = FALSE)
     
     # Simple record count
     n_records <- R.utils::countLines(output_file)
