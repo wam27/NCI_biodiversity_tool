@@ -15,7 +15,6 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Colombia_complete.txt")
-
 ebd_data_ecu <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Ecuador_complete.txt")
 ebd_data_per<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Peru_complete.txt")
 ebd_data_bol<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Bolivia_complete.txt")
@@ -26,7 +25,7 @@ ebd_data_mex<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Mexico_complete.tx
 #Analysis
 
 #Country
-ebd_data_appr <- ebd_data_col %>%         
+ebd_data_appr <- ebd_data_ecu %>%         
   filter(approved == "TRUE")
 
 #Transform to spatial
@@ -40,10 +39,10 @@ AOI3 <- vect("Data/Protected_Areas/Programas/Mosaicos/Mosaicos.shp")
 AOI4 <- vect("Data/Protected_Areas/Programas/Supermosaicos/Supermosaicos.shp")
 
 #Intersect poinst with area of interest
-ebd_aoi  <- ebd_vect[AOI4]
+ebd_aoi  <- ebd_vect[AOI3]
 ebd_aoi_df <- as.data.frame(ebd_aoi, geom = "XY") 
 
-write.csv(ebd_aoi_df, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEX_450.csv")
+write.csv(ebd_aoi_df, "Data/Occurrences/eBird/eBird_AOI/Supermosaic_COL_142.csv")
 
 
 #_______________________
