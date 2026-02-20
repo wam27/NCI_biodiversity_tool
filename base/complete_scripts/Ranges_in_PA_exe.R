@@ -68,7 +68,7 @@ REPT_IUCN_Ranges2 <- vect("Data/Ranges/REPTILES_IUCN/REPTILES_PART2.shp")
 ranges4 <- rbind(REPT_IUCN_Ranges1,REPT_IUCN_Ranges2)
 
 #Get species column
-spp_name <- ranges4$sci_name                                                          # Use - names(ranges) - to know the column name for species
+spp_name <- ranges1$sci_name                                                          # Use - names(ranges) - to know the column name for species
 
                                                                                      # Defensive check: species names must exist: stopifnot(!is.null(spp_name))
 # ~===========================================================================~
@@ -76,7 +76,7 @@ spp_name <- ranges4$sci_name                                                    
 # ~===========================================================================~
 
 # Running function
-r_pa <- ranges_pa(ranges4, spp_name, AOI1)                                            
+r_pa <- ranges_pa(ranges1, spp_name, AOI2)                                            
 
 
 # Extract outputs
@@ -96,8 +96,11 @@ writeVector(ranges_in_aoi, "Data/Ranges/REPTILES_IUCN/output_ranges/IUCN_MCEPB_1
 ranges_in_aoi_ENM<-ranges_in_aoi[ranges_in_aoi$presence == 1 &
                                    ranges_in_aoi$origin == 1 &
                                    ranges_in_aoi$seasonal <= 3]
+ENM_spp_in_aoi <- values(ranges_in_aoi_ENM)
 
 n_spp2<- length(unique(ranges_in_aoi_ENM$sci_name))
+
+write.csv(ENM_spp_in_aoi, "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
 
 ranges_in_aoi_else<-ranges_in_aoi[!(ranges_in_aoi$presence == 1 &
                                    ranges_in_aoi$origin == 1 &

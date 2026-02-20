@@ -36,16 +36,19 @@ HBW_ENM_MCEPB <- results_df %>%
   left_join(HBW_ALL_MCEPB_df, by="sci_name")
 
 #Get species full list
-HBW_ALL_NCI_df<- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_CA_2491.csv", fileEncoding = 'latin1')
-HBW_ALL_NCI_df_unique <- as.data.frame(unique(HBW_ALL_NCI_df$sci_name))
+HBW_ALL_NCI_df<- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv", fileEncoding = 'latin1')
+HBW_ALL_NCI_df_unique <- data.frame(sci_name=unique(HBW_ALL_NCI_df$sci_name))
 
-HBW_NCI_2491 <- HBW_ALL_NCI_df %>%
-  left_join(HBW_ALL_MCEPB_df, by="sci_name")
+HBW_NCI_2491 <- HBW_ALL_NCI_df_unique %>%
+  left_join(HBW_ALL_MCEPB_df, by="sci_name") %>%
+  left_join(results_df, by="sci_name")
 
 # Quick overview of categories represented
-IUCN_table <- table(HBW_ENM_MCEPB$category, useNA = "ifany")
+IUCN_table <- table(HBW_NCI_2491$category, useNA = "ifany")
 
 sum(IUCN_table[1],IUCN_table[3],IUCN_table[6])
+
+rrestricted2 <- sum(HBW_NCI_2491$Area_km2<=50000)
 
 write.csv(results_df,"Data/AOHs/Birds_Areas_3441.csv")
 
