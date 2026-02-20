@@ -29,7 +29,25 @@ results_df <- data.frame(
   dplyr::group_by(sci_name) |> #dplyr::group_by(sci_name,seasonal) |> #
   dplyr::summarise(Area_km2 = round(sum(area_m2)/1e6,1))
 
-write.csv(results_df,"Data/AOHs/Birds_Areas_seasonal.csv")
+rrestricted <- sum(results_df$Area_km2<=50000)
+
+#Get species full list for ENM
+HBW_ENM_MCEPB <- results_df %>%
+  left_join(HBW_ALL_MCEPB_df, by="sci_name")
+
+#Get species full list
+HBW_ALL_NCI_df<- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_CA_2491.csv", fileEncoding = 'latin1')
+HBW_ALL_NCI_df_unique <- as.data.frame(unique(HBW_ALL_NCI_df$sci_name))
+
+HBW_NCI_2491 <- HBW_ALL_NCI_df %>%
+  left_join(HBW_ALL_MCEPB_df, by="sci_name")
+
+# Quick overview of categories represented
+IUCN_table <- table(HBW_ENM_MCEPB$category, useNA = "ifany")
+
+sum(IUCN_table[1],IUCN_table[3],IUCN_table[6])
+
+write.csv(results_df,"Data/AOHs/Birds_Areas_3441.csv")
 
 ### add sci name columns
 
