@@ -497,7 +497,7 @@ get_intersecting <- function(results) {
 setwd("D:/Projects2026/NCI_2026/")
 
 species_table <- read.csv("Data/AOHs/Birds_ENM_AOH.csv", fileEncoding = "latin1")
-NCI_CA <- vect(paste0("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")) #Area de Conservación
+NCI_CA <- vect("Data/CountryBoundaries/MCEPB.gpkg") #Area de Conservación
 protected_areas<-NCI_CA
 
 # # Option 2: ULTRA-FAST method (for very large rasters)
@@ -518,7 +518,7 @@ results <- two_stage_screening_FAST(
 # print(intersecting$sciname)
 # 
 # # Save results
-write.csv(results, "Data/AOHs/all_results_FAST_v3.csv", row.names = FALSE)
+write.csv(results, "Data/AOHs/all_results_FAST_3441.csv", row.names = FALSE)
 # write.csv(intersecting, "intersecting_species_FAST.csv", row.names = FALSE)
 
 # ============================================================================

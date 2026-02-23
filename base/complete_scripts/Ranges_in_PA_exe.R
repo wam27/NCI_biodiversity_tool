@@ -76,7 +76,7 @@ spp_name <- ranges1$sci_name                                                    
 # ~===========================================================================~
 
 # Running function
-r_pa <- ranges_pa(ranges1, spp_name, AOI2)                                            
+r_pa <- ranges_pa(ranges1, spp_name, AOI4)                                            
 
 
 # Extract outputs
@@ -100,7 +100,7 @@ ENM_spp_in_aoi <- values(ranges_in_aoi_ENM)
 
 n_spp2<- length(unique(ranges_in_aoi_ENM$sci_name))
 
-write.csv(ENM_spp_in_aoi, "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
+write.csv(ENM_spp_in_aoi, "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_Supermosaic_1399.csv")
 
 ranges_in_aoi_else<-ranges_in_aoi[!(ranges_in_aoi$presence == 1 &
                                    ranges_in_aoi$origin == 1 &

@@ -29,6 +29,10 @@ results_df <- data.frame(
   dplyr::group_by(sci_name) |> #dplyr::group_by(sci_name,seasonal) |> #
   dplyr::summarise(Area_km2 = round(sum(area_m2)/1e6,1))
 
+
+
+########################################################
+
 rrestricted <- sum(results_df$Area_km2<=50000)
 
 #Get species full list for ENM
@@ -36,21 +40,33 @@ HBW_ENM_MCEPB <- results_df %>%
   left_join(HBW_ALL_MCEPB_df, by="sci_name")
 
 #Get species full list
-HBW_ALL_NCI_df<- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv", fileEncoding = 'latin1')
+HBW_ALL_NCI_df<- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_MCEPB_3473.csv", fileEncoding = 'latin1')
 HBW_ALL_NCI_df_unique <- data.frame(sci_name=unique(HBW_ALL_NCI_df$sci_name))
 
-HBW_NCI_2491 <- HBW_ALL_NCI_df_unique %>%
+HBW_MCEPB<- read.csv("Data/Lists/List of Birds/HBW-Birdlife/HBW_MCEPB_3570.csv", fileEncoding = 'latin1')
+
+HBW_AOI <- HBW_ALL_NCI_df_unique %>%
   left_join(HBW_ALL_MCEPB_df, by="sci_name") %>%
-  left_join(results_df, by="sci_name")
+  left_join(results_df, by="sci_name") %>%
+  left_join(HBW_MCEPB, by="sci_name")
 
 # Quick overview of categories represented
-IUCN_table <- table(HBW_NCI_2491$category, useNA = "ifany")
+IUCN_table <- table(HBW_AOI$category, useNA = "ifany")
 
-sum(IUCN_table[1],IUCN_table[3],IUCN_table[6])
+sum(IUCN_table[1],IUCN_table[2],IUCN_table[5])
 
-rrestricted2 <- sum(HBW_NCI_2491$Area_km2<=50000)
+rrestricted2 <- sum(HBW_AOI$Area_km2<=50000)
+
+df_endemic <- HBW_AOI %>%
+  filter(str_detect(Observations, regex("endemic", ignore_case = TRUE)))
 
 write.csv(results_df,"Data/AOHs/Birds_Areas_3441.csv")
+
+
+##############################################################
+
+
+
 
 ### add sci name columns
 

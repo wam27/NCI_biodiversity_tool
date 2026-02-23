@@ -63,9 +63,10 @@ HBW_ALL<- rbind(HBW_CO,
                 HBW_BO,
                 HBW_ME) 
 
+HBW_ALL_df <- HBW_ALL%>%
+  distinct(sci_name=Scientific.name, .keep_all = TRUE)                             #3570 species
 
-HBW_ALL_df<- data.frame(sci_name=unique(HBW_ALL$Scientific.name))  #3570 species
-
+write.csv(HBW_ALL_df, "Data/Lists/List of Birds/HBW-Birdlife/HBW_MCEPB_3570.csv")
 #############  C. COMPARE DATABASES #############
 
 #Are all country ranges ok? Is there any missing range?
