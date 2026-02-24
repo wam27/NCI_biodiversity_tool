@@ -16,15 +16,35 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Colombia_complete.txt")
-ebd_data_col_appr_uniq <- ebd_data_col %>%         
+ebd_col_appr_uniq <- ebd_data_col %>%         
   filter(approved == "TRUE") %>%  
   filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
   distinct(sci_name=scientific_name)
 
 ebd_data_ecu <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Ecuador_complete.txt")
+ebd_ecu_appr_uniq <- ebd_data_ecu %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(sci_name=scientific_name)
+
+
 ebd_data_per<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Peru_complete.txt")
+ebd_per_appr_uniq <- ebd_data_per %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(sci_name=scientific_name)
+
 ebd_data_bol<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Bolivia_complete.txt")
+ebd_bol_appr_uniq <- ebd_data_bol %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(sci_name=scientific_name)
+
 ebd_data_mex<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Mexico_complete.txt")
+ebd_mex_appr_uniq <- ebd_data_mex %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(sci_name=scientific_name)
 
 
 ebd_data_MCEPB <- rbind(ebd_data_col,
@@ -68,7 +88,7 @@ ebd_ab_MCEPB_uniq <- ebd_ab_MCEPB%>%
 ##Merge data
 
 ebd_ab_occ <- ebd_data_MCEPB_appr_uniq%>%
-  left_join(ebd_eb_MCEPB_uniq, by="sci_name")
+  left_join(ebd_ab_MCEPB_uniq, by="sci_name")
 
 endemic_ebd <- ebd_ab_occ %>%
   filter(str_detect(observations, regex("endémico", ignore_case = TRUE)))
