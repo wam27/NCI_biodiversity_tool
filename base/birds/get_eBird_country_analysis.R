@@ -4,6 +4,7 @@
 library(auk)
 library(dplyr)
 library(terra)
+library(stringr)
 
 #-------------------------
 # SET WORKING DIRECTORY
@@ -15,10 +16,16 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Colombia_complete.txt")
+ebd_data_col_appr_uniq <- ebd_data_col %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(sci_name=scientific_name)
+
 ebd_data_ecu <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Ecuador_complete.txt")
 ebd_data_per<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Peru_complete.txt")
 ebd_data_bol<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Bolivia_complete.txt")
 ebd_data_mex<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Mexico_complete.txt")
+
 
 ebd_data_MCEPB <- rbind(ebd_data_col,
                         ebd_data_ecu,
@@ -26,10 +33,60 @@ ebd_data_MCEPB <- rbind(ebd_data_col,
                         ebd_data_bol,
                         ebd_data_mex)
 
+ebd_data_MCEPB_appr <- ebd_data_MCEPB %>%         
+  filter(approved == "TRUE")
 
+write.table(ebd_data_MCEPB_appr, "Data/Occurrences/eBird/eBird_AOI/MCEPB_3439.txt", fileEncoding = "latin1")
+
+ebd_data_MCEPB_appr_uniq <- ebd_data_MCEPB_appr%>%
+  distinct(sci_name=scientific_name) %>%
+  filter(!str_detect(sci_name, regex("undescribed", ignore_case = TRUE)))
+
+length(unique(ebd_data_MCEPB_appr_uniq$sci_name))
 #__________________________________________________________________________
+#eBird data from Avibase
+ebd_ab_col <- read.csv("Data/Lists/List of Birds/eBird/eBird_Colombia.csv", fileEncoding = "latin1")
+ebd_ab_ecu <- read.csv("Data/Lists/List of Birds/eBird/eBird_Ecuador.csv", fileEncoding = "latin1")
+ebd_ab_per<- read.csv("Data/Lists/List of Birds/eBird/eBird_Peru.csv", fileEncoding = "latin1")
+ebd_ab_bol<- read.csv("Data/Lists/List of Birds/eBird/eBird_Bolivia.csv", fileEncoding = "latin1")
+ebd_ab_mex<- read.csv("Data/Lists/List of Birds/eBird/eBird_Mexico.csv", fileEncoding = "latin1")
+
+
+ebd_ab_MCEPB <- rbind(ebd_ab_col,
+                      ebd_ab_ecu,
+                      ebd_ab_per,
+                      ebd_ab_bol,
+                      ebd_ab_mex)
+
+length(unique(ebd_ab_MCEPB$sci_name))
+
+
+ebd_ab_MCEPB_uniq <- ebd_ab_MCEPB%>%
+  distinct(sci_name, .keep_all=TRUE) 
+
+
+##Merge data
+
+ebd_ab_occ <- ebd_data_MCEPB_appr_uniq%>%
+  left_join(ebd_eb_MCEPB_uniq, by="sci_name")
+
+endemic_ebd <- ebd_ab_occ %>%
+  filter(str_detect(observations, regex("endémico", ignore_case = TRUE)))
+
+
 
 #Analysis
+
+ebd_MCEPB_appr_unique <- ebd_data_MCEPB_appr%>%
+  distinct(Scientific_name=scientific_name)
+
+#Harmonized species list from five countries
+HBW_AVI_ALL <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
+
+ebd_HBW_AVI_ALL <- ebd_MCEPB_appr_unique %>%
+  left_join(HBW_AVI_ALL, by="Scientific_name") 
+
+
 
 #Country
 ebd_data_appr <- ebd_data_col %>%         
@@ -68,6 +125,8 @@ ebd_aoi_mcepb <- rbind(ebd_aoi_col,
                        ebd_aoi_bol,
                        ebd_aoi_mex)
 
+length(unique(ebd_aoi_mcepb$scientific_name))
+
 #Transform to spatial
 ebd_aoi_mcepb_vect <- vect(ebd_aoi_mcepb, geom = c("x", "y"),
                  crs  = "EPSG:4326")
@@ -82,6 +141,8 @@ ebd_aoi_epm <- rbind(ebd_aoi_ecu,
                        ebd_aoi_per,
                        ebd_aoi_mex
 )
+
+length(unique(ebd_aoi_epm$scientific_name))
 
 #Transform to spatial
 ebd_aoi_epm_vect <- vect(ebd_aoi_epm, geom = c("x", "y"),
