@@ -16,36 +16,10 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Colombia_complete.txt")
-ebd_col_appr_uniq <- ebd_data_col %>%         
-  filter(approved == "TRUE") %>%  
-  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
-  distinct(sci_name=scientific_name)
-
 ebd_data_ecu <- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Ecuador_complete.txt")
-ebd_ecu_appr_uniq <- ebd_data_ecu %>%         
-  filter(approved == "TRUE") %>%  
-  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
-  distinct(sci_name=scientific_name)
-
-
 ebd_data_per<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Peru_complete.txt")
-ebd_per_appr_uniq <- ebd_data_per %>%         
-  filter(approved == "TRUE") %>%  
-  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
-  distinct(sci_name=scientific_name)
-
 ebd_data_bol<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Bolivia_complete.txt")
-ebd_bol_appr_uniq <- ebd_data_bol %>%         
-  filter(approved == "TRUE") %>%  
-  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
-  distinct(sci_name=scientific_name)
-
 ebd_data_mex<- read_ebd("Data/Occurrences/eBird/mecpb_occ/ebd_Mexico_complete.txt")
-ebd_mex_appr_uniq <- ebd_data_mex %>%         
-  filter(approved == "TRUE") %>%  
-  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
-  distinct(sci_name=scientific_name)
-
 
 ebd_data_MCEPB <- rbind(ebd_data_col,
                         ebd_data_ecu,
@@ -53,10 +27,69 @@ ebd_data_MCEPB <- rbind(ebd_data_col,
                         ebd_data_bol,
                         ebd_data_mex)
 
-ebd_data_MCEPB_appr <- ebd_data_MCEPB %>%         
-  filter(approved == "TRUE")
+ebd_data_MCEPB_ac <- ebd_data_MCEPB %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE)))
 
-write.table(ebd_data_MCEPB_appr, "Data/Occurrences/eBird/eBird_AOI/MCEPB_3439.txt", fileEncoding = "latin1")
+write.csv(ebd_data_MCEPB_ac, "Data/Occurrences/eBird/eBird_AOI/ebd_ac_MCEPB_3428.csv", fileEncoding = "latin1")
+
+
+
+
+
+#Colombia
+ebd_col_appr_uniq <- ebd_data_col %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(scientific_name)
+
+
+ebird_col <- read.csv("Data/Lists/List of Birds/eBird/Lista_Aves_eBird_Col.csv", fileEncoding = "latin1")
+
+dif1 <- data.frame(sci_name=setdiff(ebd_col_appr_uniq$scientific_name,ebird_col$sci_name))
+
+dif2 <- data.frame(sci_name=setdiff(ebird_col$sci_name,ebd_col_appr_uniq$scientific_name))
+
+ebd_col_appr_uniq_nexo <- ebd_col_appr_uniq %>%
+  anti_join(dif1, by= c("scientific_name"="sci_name")) %>%
+  rbind(dif2$sci_name)
+
+#Ecuador
+ebd_ecu_appr_uniq <- ebd_data_ecu %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(scientific_name)
+
+#Peru
+ebd_per_appr_uniq <- ebd_data_per %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(scientific_name)
+
+#Bolivia
+ebd_bol_appr_uniq <- ebd_data_bol %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(scientific_name)
+
+
+#Mexico
+ebd_mex_appr_uniq <- ebd_data_mex %>%         
+  filter(approved == "TRUE") %>%  
+  filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
+  distinct(scientific_name)
+
+
+
+ebd_MCEPB_appr <- rbind(ebd_col_appr_uniq,
+                        ebd_ecu_appr_uniq,
+                        ebd_per_appr_uniq,
+                        ebd_bol_appr_uniq,
+                        ebd_mex_appr_uniq)
+
+ebd_MCEPB_appr_uniq <- ebd_MCEPB_appr %>%         
+  distinct(sci_name=scientific_name)
+
 
 ebd_data_MCEPB_appr_uniq <- ebd_data_MCEPB_appr%>%
   distinct(sci_name=scientific_name) %>%
