@@ -46,19 +46,28 @@ ebd_col_appr_uniq <- ebd_data_col %>%
 
 ebird_col <- read.csv("Data/Lists/List of Birds/eBird/Lista_Aves_eBird_Col.csv", fileEncoding = "latin1")
 
-dif1 <- data.frame(sci_name=setdiff(ebd_col_appr_uniq$scientific_name,ebird_col$sci_name))
-
-dif2 <- data.frame(sci_name=setdiff(ebird_col$sci_name,ebd_col_appr_uniq$scientific_name))
+dif1 <- data.frame(scientific_name=setdiff(ebd_col_appr_uniq$scientific_name,ebird_col$sci_name)) #to be removed from occurrences
+dif2 <- data.frame(scientific_name=setdiff(ebird_col$sci_name,ebd_col_appr_uniq$scientific_name)) #to be added to occurrences
 
 ebd_col_appr_uniq_nexo <- ebd_col_appr_uniq %>%
-  anti_join(dif1, by= c("scientific_name"="sci_name")) %>%
-  rbind(dif2$sci_name)
+  anti_join(dif1, by= "scientific_name") %>%
+  rbind(dif2)                                                                                     #1955 spp
 
 #Ecuador
 ebd_ecu_appr_uniq <- ebd_data_ecu %>%         
   filter(approved == "TRUE") %>%  
   filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
   distinct(scientific_name)
+
+ebird_ecu <- read.csv("Data/Lists/List of Birds/eBird/Lista_Aves_eBird_ecu.csv", fileEncoding = "latin1")
+
+dif3 <- data.frame(scientific_name=setdiff(ebd_data_ecu$scientific_name,ebird_ecu$sci_name)) #to be removed from occurrences
+dif4 <- data.frame(scientific_name=setdiff(ebird_ecu$sci_name,ebd_data_ecu$scientific_name)) #to be added to occurrences
+
+ebd_ecu_appr_uniq_nexo <- ebd_ecu_appr_uniq %>%
+  anti_join(dif3, by= "scientific_name") %>%
+  rbind(dif4)                                                                                     #1708 spp
+
 
 #Peru
 ebd_per_appr_uniq <- ebd_data_per %>%         
