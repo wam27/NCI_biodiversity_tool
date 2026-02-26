@@ -16,8 +16,8 @@ pushover_token <- "a6td7gih26btqz3bp1k9gd9btkyyj1"
 #-------------------------
 Avilist_HBW <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_NCI_CA_2242.csv")
 
-targets  <- Avilist_HBW$Scientific_name
-sp_code  <- Avilist_HBW$Species_code_Cornell_Lab
+targets  <- missing_spp$sci_name
+#sp_code  <- Avilist_HBW$Species_code_Cornell_Lab
 
 # YOU MUST LOAD YOUR EBD REFERENCE HERE
 # (example)
@@ -43,16 +43,14 @@ pushover_msg <- function(message, token, user) {
 #-------------------------
 process_species <- function(i) {
   sp      <- targets[i]
-  spc     <- sp_code[i]
   message(paste("Starting:", sp))
   
-  output_file <- paste0("Data/Occurrences/eBird/eBird_text2/", spc, "_ebird.txt")
+  output_file <- paste0("Data/Occurrences/eBird/missing/", sp, "_ebird.txt")
   
   if (file.exists(output_file)) {
     return(
       data.frame(
         species      = sp,
-        code         = spc,
         file         = output_file,
         status       = "skipped_existing_file",
         n_records    = R.utils::countLines(output_file),
@@ -106,7 +104,7 @@ n_cores <- max(1, detectCores() - 1)
 cl <- makeCluster(n_cores)
 
 clusterExport(cl, c(
-  "targets", "sp_code", "ebd",
+  "targets", "ebd",
   "pushover_msg", "pushover_user", "pushover_token",
   "process_species"
 ))
@@ -129,7 +127,7 @@ stopCluster(cl)
 # FINAL REPORT
 #-------------------------
 report <- bind_rows(results)
-write.csv(report, "Data/Occurrences/eBird/report_species_processing.csv", row.names = FALSE)
+write.csv(report, "Data/Occurrences/eBird/report_species_processing2.csv", row.names = FALSE)
 
 pushover_msg(
   message = paste0("Processing completed for ", nrow(report), " species."),

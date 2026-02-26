@@ -42,3 +42,46 @@ species_5 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Mex_1135.csv", strin
 
 spp_col <- species_1%>%
   left_join(ebd_data_col, by=c("sci_name"="scientific_name"))
+
+spp_ecu <- species_2%>%
+  left_join(ebd_data_ecu, by=c("sci_name"="scientific_name"))
+
+spp_per <- species_3%>%
+  left_join(ebd_data_per, by=c("sci_name"="scientific_name"))
+
+spp_bol <- species_4%>%
+  left_join(ebd_data_bol, by=c("sci_name"="scientific_name"))
+
+spp_mex <- species_5%>%
+  left_join(ebd_data_mex, by=c("sci_name"="scientific_name"))
+
+
+spp_mcepb <- rbind(spp_col,
+                   spp_ecu,
+                   spp_per,
+                   spp_bol,
+                   spp_mex
+                   )
+
+
+missing_spp <- spp_mcepb %>%
+  filter(is.na(category))%>%
+  distinct(sci_name)
+
+spp_mcepb_p <- spp_mcepb%>%
+  anti_join(missing_spp, by='sci_name')
+
+
+#Get missing birds
+
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/get_eBird_from_list.R")
+
+report <- download_ebird_species_parallel(
+  targets    = targets,
+  ebd_file   = "Data/Occurrences/eBird/ebd_relOct-2025/ebd_relOct-2025.txt",
+  output_dir = "Data/Occurrences/eBird/missing/",
+  overwrite  = FALSE
+)
+
+write.csv(report, "Data/Occurrences/eBird/report_species_processing2.csv", row.names = FALSE)
+
