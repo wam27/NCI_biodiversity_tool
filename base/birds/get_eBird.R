@@ -87,7 +87,6 @@ process_species <- function(i) {
   
   data.frame(
     species      = sp,
-    code         = spc,
     file         = output_file,
     status       = status,
     n_records    = n_records,

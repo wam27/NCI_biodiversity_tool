@@ -25,7 +25,8 @@
 #'  - Returns structured status report
 #'
 #' @export
-get_ebird_list <- function(
+
+ <- function(
     targets,
     ebd_file,
     output_dir,

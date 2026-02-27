@@ -5,6 +5,7 @@ library(auk)
 library(dplyr)
 library(terra)
 library(stringr)
+library(data.table)
 
 #-------------------------
 # SET WORKING DIRECTORY
@@ -74,14 +75,23 @@ spp_mcepb_p <- spp_mcepb%>%
 
 #Get missing birds
 
-source("Scripts/Git/NCI_biodiversity_tool/base/birds/get_eBird_from_list.R")
+dget("Scripts/Git/NCI_biodiversity_tool/base/birds/get_eBird_from_list.R")
 
-report <- download_ebird_species_parallel(
+targets<-missing_spp$sci_name
+
+report <- get_ebird_list(
   targets    = targets,
   ebd_file   = "Data/Occurrences/eBird/ebd_relOct-2025/ebd_relOct-2025.txt",
   output_dir = "Data/Occurrences/eBird/missing/",
   overwrite  = FALSE
 )
 
-write.csv(report, "Data/Occurrences/eBird/report_species_processing2.csv", row.names = FALSE)
+folder <- "Data/Occurrences/eBird/missing/"
+
+files <- list.files(folder, pattern = "\\.txt$", full.names = TRUE)
+
+all_data <- rbindlist(
+  lapply(files, fread),
+  fill = TRUE
+)
 
