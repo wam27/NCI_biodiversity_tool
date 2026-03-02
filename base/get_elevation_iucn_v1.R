@@ -11,6 +11,7 @@ get_elevation <- function(genus, species) {
       max_elev = NA, 
       systems = NA,
       category = NA,
+      endemic =NA,
       population_trend = NA,
       habitats=NA,
       migration=NA,
@@ -31,6 +32,7 @@ get_elevation <- function(genus, species) {
         max_elev = NA, 
         systems = NA,
         category = NA,
+        endemic =NA,
         population_trend = NA,
         habitats=NA,
         migration=NA,
@@ -50,6 +52,7 @@ get_elevation <- function(genus, species) {
         max_elev = NA, 
         systems = NA,
         category = NA,
+        endemic =NA,
         population_trend = NA,
         habitats=NA,
         migration=NA,
@@ -67,6 +70,8 @@ get_elevation <- function(genus, species) {
     comm_name <- if (is.null(sp_data$taxon$common_names[[2]])) NA else sp_data$taxon$common_names[[2]]
     
     category <- if (is.null(sp_data$red_list_category[[3]])) NA else sp_data$red_list_category[[3]]
+    
+    endemic <- if (is.null(any(sp_data$locations$is_endemic))) NA else any(sp_data$locations$is_endemic)
     
     population_trend <- if (is.null(sp_data$population_trend[[1]])) NA else sp_data$population_trend[[1]]
     
@@ -107,6 +112,7 @@ get_elevation <- function(genus, species) {
       max_elev = max_elev,
       systems = systems,
       category = category,
+      endemic = endemic,
       population_trend = population_trend,
       habitats=habitats,
       migration=migration,
@@ -124,6 +130,7 @@ get_elevation <- function(genus, species) {
       max_elev = NA, 
       systems = NA,
       category = NA,
+      endemic = NA,
       population_trend = NA,
       habitats=NA,
       migration=NA,
