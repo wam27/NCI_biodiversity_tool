@@ -316,7 +316,7 @@ endemic <- sum(info_df$endemic==TRUE, na.rm = TRUE)
 
 #AOI species of concern
 
-AOI_concern <- ebd_aoi_cep_uniq%>%
+AOI_concern <- ebd_aoi_mcepb_uniq%>%
   left_join(info_df, by="scientific_name")
 
 
@@ -327,3 +327,12 @@ sum(sum(IUCN_table_AOI$category=="CR", na.rm = TRUE),
     sum(IUCN_table_AOI$category=="VU", na.rm = TRUE))
 
 endemic_AOI <- sum(AOI_concern$endemic==TRUE, na.rm = TRUE)
+
+
+#Comparing with range data
+
+ranges_aoi <- vect("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
+ranges_df <-  data.frame(sci_name=unique(ranges_aoi$sci_name))
+
+dif1<- data.frame(scientific_name=setdiff(ranges_df$sci_name,AOI_concern$HBW.BirdLife.International..v9.1.))
+
