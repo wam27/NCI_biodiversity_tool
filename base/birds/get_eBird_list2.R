@@ -331,8 +331,13 @@ endemic_AOI <- sum(AOI_concern$endemic==TRUE, na.rm = TRUE)
 
 #Comparing with range data
 
-ranges_aoi <- vect("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
+ranges_3473<- vect("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_MCEPB_3473.gpkg")
+
+
+ranges_aoi <- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
 ranges_df <-  data.frame(sci_name=unique(ranges_aoi$sci_name))
+
+
 
 dif1<- data.frame(scientific_name=setdiff(ranges_df$sci_name,AOI_concern$HBW.BirdLife.International..v9.1.))
 
