@@ -20,6 +20,7 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/countries/ebd_CO_relJan-2026/ebd_CO_relJan-2026.txt")
+
 ebd_data_col_a <-ebd_data_col%>%filter(approved==1) %>%  
   filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
   distinct(latitude, longitude, scientific_name, .keep_all = TRUE)
@@ -92,6 +93,8 @@ spp_mcepb <- rbind(spp_col,
 spp_mcepb_unique <- spp_mcepb%>%
   distinct(scientific_name, .keep_all = TRUE)
 
+
+write.csv(spp_mcepb,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
 
 #Transform to spatial
 spp_col_vect <- vect(spp_col, geom = c("longitude", "latitude"),
@@ -196,13 +199,16 @@ writeVector(ranges_in_aoi, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEP_1884.gpk
 
 #Species of concern
 
+Avilist <- read.csv('Data/Lists/List of Birds/AviList-v2025-11Jun-extended.csv', fileEncoding = 'latin1')
+Avilist$Subspecies <- sub( "^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Avilist$Scientific_name) #Get subspecies as species
+
 Birdbase <- read.csv("Data/Lists/List of Birds/BIRDBASE_v2025.csv", fileEncoding = 'latin1')
 
 spp_mcepb_concern<- spp_mcepb_unique%>%
   select("scientific_name")%>%
-  left_join(Birdbase%>%
-              mutate(AviList_name = AviList.v1.2025), 
-            by = c("scientific_name"="AviList_name"))
+  left_join(Avilist%>%
+              mutate(Subspecies_sn = Subspecies), 
+            by = c("scientific_name"="Subspecies_sn"))
   
 
 spp_mcepb_concern2 <- spp_mcepb_concern%>%filter(!is.na(IOC.15.1))
@@ -314,6 +320,12 @@ sum(sum(IUCN_table_all2$category=="CR", na.rm = TRUE),
 endemic <- sum(info_df$endemic==TRUE, na.rm = TRUE)
 
 
+info_df$Family.HBW.BirdLife.v9.1..2024.[info_df$Family.HBW.BirdLife.v9.1..2024. == ""] <- NA
+info_df$Family.AviList.v1.2025[info_df$Family.AviList.v1.2025 == ""] <- NA
+
+info_df <- info_df %>%
+  mutate(Family = coalesce(Family.AviList.v1.2025, Family.HBW.BirdLife.v9.1..2024.,Family.Clements.v2024b))
+
 #AOI species of concern
 
 AOI_concern <- ebd_aoi_mcepb_uniq%>%
@@ -338,6 +350,9 @@ ranges_aoi <- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA
 ranges_df <-  data.frame(sci_name=unique(ranges_aoi$sci_name))
 
 
+HBW_Avilist<- read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
+
+BOTW_ENM_joined <- ranges_3473 %>% left_join(HBW_Avilist, by = "sci_name") 
 
 dif1<- data.frame(scientific_name=setdiff(ranges_df$sci_name,AOI_concern$HBW.BirdLife.International..v9.1.))
 

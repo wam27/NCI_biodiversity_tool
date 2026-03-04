@@ -69,6 +69,22 @@ write.csv(Rept_in_CA_ranges_ENR_join,"Docs/Report_supp/Reptiles/Rept_in_CA_range
 
 
 #-----------------------------
+# BIRDS2-----------------------
+#-----------------------------
+
+BIRD_in_CA_ranges_ENM<-read.csv("Data/Lists/List of Birds/Birds_ENM_CA_2466.csv", fileEncoding = "latin1")
+BIRD_in_MCEPB_list<-read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv", fileEncoding = "latin1") #2242 species. Not counting species with no ranges
+
+BIRD_in_CA_ranges_ENM_join <- BIRD_in_CA_ranges_ENM %>% left_join(BIRD_in_MCEPB_list, by = "sci_name") #Join databases 
+
+
+write.csv(BIRD_in_CA_ranges_ENM_join,"Docs/Report_supp/Birds/BIRDS_in_NCI_ENM_2466.csv", fileEncoding = "latin1")
+
+
+
+
+
+#-----------------------------
 #STATS
 #-----------------------------
 
@@ -82,7 +98,7 @@ n_species <- Rept_in_CA_ranges_ENR_join %>% distinct(sci_name) %>% nrow()
 #Family Diversity
 #---------------------------
 
-family_diversity <- Rept_in_CA_ranges_ENR_join %>%
+family_diversity <- BIRD_in_CA_ranges_ENM_join %>%
   distinct(sci_name, family) %>%      # ensure species counted once per family
   count(family, name = "species_count", sort = TRUE)
 
@@ -130,7 +146,7 @@ ggsave("Docs/Report_supp/Reptiles/Fam_div.png", Fam_div, width = 8, height = 6, 
 #Country Diversity
 #---------------------------
 
-Country_diversity <- Rept_in_CA_ranges_ENR_join %>%
+Country_diversity <- BIRD_in_CA_ranges_ENM_join %>%
   distinct(sci_name, País) %>%      # ensure species counted once per country
   count(País, name = "species_count", sort = TRUE)
 
@@ -176,12 +192,12 @@ ggsave("Docs/Report_supp/Reptiles/Country_div.png", Country_div, width = 8, heig
 #-----------------------------
 #Pop trends
 #---------------------------
-Rept_in_CA_ranges_ENR_join <- Rept_in_CA_ranges_ENR_join %>%
+BIRD_in_CA_ranges_ENM_join <- BIRD_in_CA_ranges_ENM_join %>%
   mutate(
     population_trend = if_else(is.na(population_trend), "Unknown", population_trend)
   )
 
-Pop_trends <- Rept_in_CA_ranges_ENR_join %>%
+Pop_trends <- BIRD_in_CA_ranges_ENM_join %>%
   distinct(sci_name, population_trend) %>%      # ensure species counted once per trend
   count(population_trend, name = "species_count", sort = TRUE)
 
@@ -228,10 +244,10 @@ saveWidget(pt, "Docs/Report_supp/Birds/Pop_trends.html", selfcontained = TRUE)
 #Habitat Diversity
 #---------------------------
 
-Habitat_diversity <- BIRD_in_CA_ranges_ENR_join %>%
-  distinct(sci_name, terrestria, freshwater)
+Habitat_diversity <- BIRD_in_CA_ranges_ENM_join %>%
+  distinct(sci_name, terrestrial, freshwater)
 
-sum(Habitat_diversity$terrestria=='true') #806
+sum(Habitat_diversity$terrestrial=='true') #806
 sum(Habitat_diversity$freshwater=='true') #493
 sum(Habitat_diversity$freshwater=='true' &
       Habitat_diversity$terrestria=='true') #491
@@ -245,7 +261,7 @@ sum(Habitat_diversity$freshwater=='true' &
 # MAPPING
 
 
-sp_per_pa <- Rept_in_CA_ranges_ENR_join %>%
+sp_per_pa <- BIRD_in_CA_ranges_ENM_join %>%
   distinct(País,CA_ID, Nombre_1, sci_name) %>%
   count(País,CA_ID,Nombre_1, sort = TRUE)
 
@@ -291,7 +307,7 @@ mex_plot<-ggplot() +
     fill = "Richness"
   )
 
-ggsave("Docs/Report_supp/Reptiles/richness_mex.png", mex_plot, width = 8, height = 6, dpi = 1000)
+ggsave("Docs/Report_supp/Birds/richness_mex2.png", mex_plot, width = 8, height = 6, dpi = 1000)
 
 # Filter PA polygons for the other 4 countries
 pa_other <- pa_sf2 %>% 
@@ -324,24 +340,24 @@ NAndes<-ggplot() +
     fill = "Richness"
   )
 
-ggsave("Docs/Report_supp/Reptiles/richness_NAndes.png", NAndes, width = 8, height = 6, dpi = 1000)
+ggsave("Docs/Report_supp/Birds/richness_NAndes2.png", NAndes, width = 8, height = 6, dpi = 1000)
 
 
 #Richness by CA
 # Richness by CA: Top 20 and turbo palette
-Rich_PA_bars<-Rept_in_CA_ranges_ENR_join %>%
+Rich_PA_bars<-BIRD_in_CA_ranges_ENM_join %>%
   mutate(Nombre_1 = str_to_title(Nombre_1)) %>%
   distinct(CA_ID, Nombre_1, sci_name) %>%
   count(Nombre_1, sort = TRUE) %>%
   slice_max(n, n = 20) %>%
   ggplot(aes(x = reorder(Nombre_1, n), y = n, fill = n)) +
-  geom_text(
-    aes(label = n),
-    vjust = -0.4,
-    size = 3,
-    family = "lato",
-    color = "black"
-  ) +
+  # geom_text(
+  #   aes(label = n),
+  #   vjust = -0.4,
+  #   size = 3,
+  #   family = "lato",
+  #   color = "black"
+  #) +
   geom_col(width = 0.7,     # thinner bars
            linewidth = 0,    # remove sharp outlines
            alpha = 0.95) +
@@ -358,7 +374,7 @@ Rich_PA_bars<-Rept_in_CA_ranges_ENR_join %>%
          panel.grid = element_blank()
   )
 
-ggsave("Docs/Report_supp/Reptiles/rich_PA_top20_2.png", Rich_PA_bars, width = 8, height = 6, dpi = 300)
+ggsave("Docs/Report_supp/Birds/rich_PA_top20_3.png", Rich_PA_bars, width = 8, height = 6, dpi = 300)
 
 
 #----------------------------------
@@ -367,13 +383,13 @@ ggsave("Docs/Report_supp/Reptiles/rich_PA_top20_2.png", Rich_PA_bars, width = 8,
 
 
 #Red list
-iucn_summary <- Rept_in_CA_ranges_ENR_join %>%
+iucn_summary <- BIRD_in_CA_ranges_ENM_join %>%
   distinct(sci_name, category) %>%
   count(category, sort = TRUE)
 
 #Endangered spp per PA
 
-iucn_per_pa <- Rept_in_CA_ranges_ENR_join %>%
+iucn_per_pa <- BIRD_in_CA_ranges_ENM_join %>%
   filter(!category %in% c("LC", "DD", 'NT','NE','LR/nt','LR/cd')) %>%              
   distinct(País,CA_ID,Nombre_1, sci_name) %>%                      
   count(País,CA_ID,Nombre_1, sort = TRUE, name = "species_count")                           
@@ -382,6 +398,7 @@ pa_sf3 <- merge(pa_sf, iucn_per_pa,
                 by = "CA_ID", 
                 all.x = TRUE) %>%
   filter(!is.na(species_count))
+pa_sf3_cepb<-pa_sf3[pa_sf3$País.x!="México",]
 
 rich_min_iucn <- min(pa_sf3$species_count, na.rm = TRUE)
 rich_max_iucn <- max(pa_sf3$species_count, na.rm = TRUE)
@@ -390,7 +407,7 @@ rich_max_iucn <- max(pa_sf3$species_count, na.rm = TRUE)
 IUCN_NA<-ggplot() +
   # geom_sf(data = south_america, fill = "gray80", color = "white") +
   geom_sf(data = countries_other, fill = "gray90", color = "white") +
-  geom_sf(data = pa_sf3, aes(fill = species_count), color = NA) +
+  geom_sf(data = pa_sf3_cepb, aes(fill = species_count), color = NA) +
   scale_fill_viridis_c(option = "rocket",direction = -1, limits = c(rich_min_iucn, rich_max_iucn)) +
   theme_minimal() +
   theme(
@@ -401,7 +418,7 @@ IUCN_NA<-ggplot() +
     fill = "Richness"
   )
 
-ggsave("Docs/Report_supp/Mammals/IUCN_NAndes.png", IUCN_NA, width = 8, height = 6, dpi = 1000)
+ggsave("Docs/Report_supp/Birds/IUCN_NAndes2.png", IUCN_NA, width = 8, height = 6, dpi = 1000)
 
 
 #----------------------------------
@@ -457,7 +474,7 @@ IUCN_PA_bars<-pa_sf3 %>%
          panel.grid = element_blank()
   )
 
-ggsave("Docs/Report_supp/Reptiles/IUCN_PA_top10.png", IUCN_PA_bars, width = 8, height = 6, dpi = 300)
+ggsave("Docs/Report_supp/Birds/IUCN_PA_top10_2.png", IUCN_PA_bars, width = 8, height = 6, dpi = 300)
 
 
 #IUCN CATEGORIES DOUGHNUT GRAPH
