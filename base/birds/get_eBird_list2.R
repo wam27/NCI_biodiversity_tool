@@ -20,7 +20,6 @@ setwd("D:/Projects2026/NCI_2026/")
 # READ FILTERED DATA INTO R
 #-------------------------
 ebd_data_col <- read_ebd("Data/Occurrences/eBird/countries/ebd_CO_relJan-2026/ebd_CO_relJan-2026.txt")
-
 ebd_data_col_a <-ebd_data_col%>%filter(approved==1) %>%  
   filter(!str_detect(scientific_name, regex("undescribed", ignore_case = TRUE))) %>%
   distinct(latitude, longitude, scientific_name, .keep_all = TRUE)
@@ -204,11 +203,13 @@ Avilist$Subspecies <- sub( "^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Avilist$Scien
 
 Birdbase <- read.csv("Data/Lists/List of Birds/BIRDBASE_v2025.csv", fileEncoding = 'latin1')
 
+
 spp_mcepb_concern<- spp_mcepb_unique%>%
   select("scientific_name")%>%
-  left_join(Avilist%>%
-              mutate(Subspecies_sn = Subspecies), 
-            by = c("scientific_name"="Subspecies_sn"))
+  left_join(Birdbase%>%
+              mutate(Avilist = AviList.v1.2025), 
+            by = c("scientific_name"="Avilist"))#%>%
+  #distinct(Subspecies, .keep_all = TRUE)
   
 
 spp_mcepb_concern2 <- spp_mcepb_concern%>%filter(!is.na(IOC.15.1))
@@ -311,6 +312,8 @@ for (i in 1:nrow(info_df)) {
 toc()
 
 
+
+
 IUCN_table_all2 <- data.frame(category=info_df$category)
 
 sum(sum(IUCN_table_all2$category=="CR", na.rm = TRUE),
@@ -325,6 +328,16 @@ info_df$Family.AviList.v1.2025[info_df$Family.AviList.v1.2025 == ""] <- NA
 
 info_df <- info_df %>%
   mutate(Family = coalesce(Family.AviList.v1.2025, Family.HBW.BirdLife.v9.1..2024.,Family.Clements.v2024b))
+
+info_df[info_df$scientific_name == "Formicarius destructus", 'Family'] <- "Formicariidae"
+info_df[info_df$scientific_name == "Myiarchus flavidior", 'Family'] <-"Tyrannidae"
+info_df[info_df$scientific_name == "Euthlypis lachrymosa", 'Family'] <-"Parulidae"
+info_df[info_df$scientific_name == "Vireo swainsoni", 'Family'] <-"Vireonidae"
+
+info_df <- info_df |>
+  mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
+
+write.csv(info_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
 
 #AOI species of concern
 
