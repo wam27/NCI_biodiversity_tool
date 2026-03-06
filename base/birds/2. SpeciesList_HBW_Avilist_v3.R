@@ -32,6 +32,7 @@ library(tictoc)
 
 
 setwd("D:/Projects2026/NCI_2026/")
+source("Scripts/Git/NCI_biodiversity_tool/base/functions_iucn.R")
 
 ####
 #### 1. LOAD DATA ####
@@ -40,9 +41,18 @@ setwd("D:/Projects2026/NCI_2026/")
 HBW_ALL <- vect("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg")      #Birds
 HBW_ALL_df<- values(HBW_ALL)
 HBW_ALL_df_unique<-HBW_ALL_df%>%
-  distinct(sci_name)
+  distinct(sci_name, .keep_all = TRUE)
 
 info_df<-HBW_ALL_df_unique
+
+#######
+
+
+results_df   <- run_iucn_batch(info_df)
+
+
+
+
 
 #Elevation from IUCN rredlist R package
 
@@ -58,6 +68,7 @@ info_df$min_elev <- NA
 info_df$max_elev <- NA
 info_df$systems <- NA
 info_df$category <- NA
+info_df$endemic <- NA
 info_df$population_trend <- NA
 info_df$habitats <- NA
 info_df$migration <- NA
@@ -85,10 +96,11 @@ for (i in 1:nrow(info_df)) {
   info_df$max_elev[i] <- resultado$max_elev
   info_df$systems[i] <- resultado$systems
   info_df$category[i] <- resultado$category
+  info_df$endemic[i] <- resultado$endemic
   info_df$population_trend[i] <- resultado$population_trend
   info_df$habitats[i] <- resultado$habitats
   info_df$migration[i] <- resultado$migration
-  info_df$url <-  resultado$url
+  info_df$url[i] <-  resultado$url
   
   toc()
 }

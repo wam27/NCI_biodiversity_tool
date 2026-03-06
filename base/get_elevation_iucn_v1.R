@@ -12,6 +12,7 @@ get_elevation <- function(genus, species) {
       systems = NA,
       category = NA,
       endemic =NA,
+      season= NA,
       population_trend = NA,
       habitats=NA,
       migration=NA,
@@ -33,6 +34,7 @@ get_elevation <- function(genus, species) {
         systems = NA,
         category = NA,
         endemic =NA,
+        season= NA,
         population_trend = NA,
         habitats=NA,
         migration=NA,
@@ -53,6 +55,7 @@ get_elevation <- function(genus, species) {
         systems = NA,
         category = NA,
         endemic =NA,
+        season= NA,
         population_trend = NA,
         habitats=NA,
         migration=NA,
@@ -72,6 +75,61 @@ get_elevation <- function(genus, species) {
     category <- if (is.null(sp_data$red_list_category[[3]])) NA else sp_data$red_list_category[[3]]
     
     endemic <- if (is.null(any(sp_data$locations$is_endemic))) NA else any(sp_data$locations$is_endemic)
+    
+    #Season
+    
+    target_countries <- c("CO", "EC", "MX", "PE", "BO")
+    
+    if (is.null(sp_data$locations)) {
+      
+      season <- NA
+      
+    } else {
+      
+      loc <- sp_data$locations
+      
+      if (nrow(loc) > 0) {
+        
+        loc_sel <- loc[loc$country_code %in% target_countries, ]
+        
+        if (nrow(loc_sel) > 0) {
+          seasonality_vals <- unique(loc_sel$seasonality)
+        } else {
+          seasonality_vals <- unique(loc$seasonality)
+          seasonality_vals_clean <- seasonality_vals |>
+            unlist() |>
+            unique()
+          
+          season <- paste(seasonality_vals_clean, collapse = "; ")
+        }
+        
+      } else {
+        
+        season <- NA
+        
+      }
+    }
+    
+    ## Threats
+    
+    threat_cell <- if (!is.null(sp_data$threats) && nrow(sp_data$threats) > 0) {
+      
+      threats_major <- sp_data$threats |>
+        dplyr::filter(scope == "Majority (50-90%)") |>
+        dplyr::pull(description) |>
+        unique()
+      
+      if (length(threats_major) == 0) NA else paste(threats_major, collapse = "; ")
+      
+    } else {
+      NA
+    }
+    
+    threats <-  threat_cell
+    
+    ##
+    
+    
     
     population_trend <- if (is.null(sp_data$population_trend[[1]])) NA else sp_data$population_trend[[1]]
     
