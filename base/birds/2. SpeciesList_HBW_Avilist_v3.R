@@ -46,82 +46,27 @@ HBW_ALL_df_unique<-HBW_ALL_df%>%
 info_df<-HBW_ALL_df_unique
 
 #######
-
+#Get dat from IUCN
 
 results_df   <- run_iucn_batch(info_df)
 
 
+# ── Load data ──────────────────────────────────────────────────────────────────
+HBW_BL_Global <- read.csv(
+  "Data/Lists/List of Birds/HBW-Birdlife/HBW-BL_world_checklist/HBW_BirdLife_List of Birds_v_10.csv",
+  encoding = "latin1"
+)
 
+Avilist_raw <- read.csv(
+  "Data/Lists/List of Birds/AviList-v2025-11Jun-extended.csv",
+  encoding = "latin1"
+)
 
-
-#Elevation from IUCN rredlist R package
-
-get_elevation <- dget("Scripts/base/get_elevation_iucn_v1.R")
-
-
-# Inicializar todas las columnas nuevas primero
-info_df$sis_id<- NA
-info_df$order<- NA
-info_df$family<- NA
-info_df$comm_name<- NA
-info_df$min_elev <- NA
-info_df$max_elev <- NA
-info_df$systems <- NA
-info_df$category <- NA
-info_df$endemic <- NA
-info_df$population_trend <- NA
-info_df$habitats <- NA
-info_df$migration <- NA
-info_df$url <- NA
-
-tic()
-# Aplicar a todas las filas
-for (i in 1:nrow(info_df)) {
-  
-  # Separar genus y species del nombre científico
-  genus <- sub(" .*", "", info_df$sci_name[i])
-  species <- sub(".* ", "", info_df$sci_name[i])
-  
-  tic(paste(i,info_df$sci_name[i]))
-  
-  if (i > 1) Sys.sleep(2)
-  
-  resultado <- get_elevation(genus, species)
-  
-  info_df$sis_id[i] <- resultado$sis_id
-  info_df$order[i] <- resultado$order
-  info_df$family[i] <- resultado$family
-  info_df$comm_name[i] <- resultado$comm_name
-  info_df$min_elev[i] <- resultado$min_elev
-  info_df$max_elev[i] <- resultado$max_elev
-  info_df$systems[i] <- resultado$systems
-  info_df$category[i] <- resultado$category
-  info_df$endemic[i] <- resultado$endemic
-  info_df$population_trend[i] <- resultado$population_trend
-  info_df$habitats[i] <- resultado$habitats
-  info_df$migration[i] <- resultado$migration
-  info_df$url[i] <-  resultado$url
-  
-  toc()
-}
-toc()
-
-
-#__________________________________________________________________
-#__________________________________________________________________
-
-
-#Get common names from HBW_BL global checklist
-HBW_BL_Global <- read.csv("Data/Lists/List of Birds/HBW-Birdlife/HBW-BL_world_checklist/HBW_BirdLife_List of Birds_v_10.csv", encoding = "latin1")
-
-info_df2 <- info_df %>%
-  left_join(HBW_BL_Global %>% select(Scientific.name, Common.name),
-            by = c("sci_name"="Scientific.name"))
-
-#Read Avibase checklist
-Avilist <- read.csv("Data/Lists/List of Birds/AviList-v2025-11Jun-extended.csv", encoding = "latin1")
-Avilist$Subspecies <- sub( "^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Avilist$Scientific_name) #Get subspecies as species
-Avilist_sel <- Avilist %>%
+# ── Prepare Avilist ────────────────────────────────────────────────────────────
+Avilist_sel <- Avilist_raw %>%
+  mutate(
+    Subspecies = sub("^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Scientific_name)
+  ) %>%
   select(
     Scientific_name,
     English_name_BirdLife_v9,
@@ -132,103 +77,155 @@ Avilist_sel <- Avilist %>%
     Birds_of_the_World_URL,
     AvibaseID
   )
-##################
-#______________________________________________________
 
-#Join ranges list to Avilist checklist by matching scientific or BL common name
-HBW_Avilist <- info_df2 %>%
-  mutate(
-    match_sci   = sci_name %in% Avilist_sel$Scientific_name,
-    match_common = Common.name  %in% Avilist_sel$English_name_BirdLife_v9
-  ) %>%
-  filter(match_sci | match_common) %>%
+# ── Add HBW common names to results ───────────────────────────────────────────
+info_df2 <- results_df %>%
   left_join(
-    Avilist_sel,
-    by = c("Common.name" = "English_name_BirdLife_v9")
-  ) %>%
+    HBW_BL_Global %>% select(Scientific.name, Common.name),
+    by = c("sci_name" = "Scientific.name")
+  )
+
+# ── Manual BOW corrections for the 9 unmatched species ────────────────────────
+bow_corrections <- tibble(
+  sci_name     = c("Herpsilochmus scapularis", "Bubulcus ibis",
+                   "Hylatomus fuscipennis", "Tangara flava",
+                   "Phaeomyias tumbezana", "Pipraeidea darwinii",
+                   "Tangara fulvicervix", "Accipiter gentilis",
+                   "Leucolia wagneri"),
+  sci_name_BOW = c("Herpsilochmus frater", "Ardea ibis",
+                   "Dryocopus lineatus fuscipennis", "Stilpnia cayana",
+                   "Nesotriccus tumbezanus", "Rauenia bonariensis darwinii",
+                   "Chalcothraupis ruficervix", "Astur atricapillus",
+                   "Ramosomyia viridifrons wagneri")
+)
+
+# ── Single-pass matching with priority order ───────────────────────────────────
+# Priority: 1) subspecies  2) scientific name  3) BL common name
+#           4) AviList common name  5) BOW correction
+
+harmonize_taxonomy <- function(df, avilist, bow_corr) {
+  
+  lut_subsp <- avilist %>%
+    filter(!is.na(Subspecies)) %>%
+    distinct(Subspecies, .keep_all = TRUE) %>%
+    rename_with(~ paste0(.x, "_subsp"), -Subspecies)
+  
+  lut_sci <- avilist %>%
+    distinct(Scientific_name, .keep_all = TRUE) %>%
+    rename_with(~ paste0(.x, "_sci"), -Scientific_name)
+  
+  lut_bl <- avilist %>%
+    filter(!is.na(English_name_BirdLife_v9)) %>%
+    distinct(English_name_BirdLife_v9, .keep_all = TRUE) %>%
+    rename_with(~ paste0(.x, "_bl"), -English_name_BirdLife_v9)
+  
+  lut_avi <- avilist %>%
+    filter(!is.na(English_name_AviList)) %>%
+    distinct(English_name_AviList, .keep_all = TRUE) %>%
+    rename_with(~ paste0(.x, "_avi"), -English_name_AviList)
+  
+  # BOW: rename Scientific_name explicitly so it survives the join
+  lut_bow <- avilist %>%
+    distinct(Scientific_name, .keep_all = TRUE) %>%
+    rename(Scientific_name_bow = Scientific_name) %>%          # <-- explicit rename
+    rename_with(~ paste0(.x, "_bow"), -Scientific_name_bow)
+  
+  df %>%
+    left_join(bow_corr,  by = "sci_name") %>%
+    left_join(lut_subsp, by = c("sci_name"     = "Subspecies")) %>%
+    left_join(lut_sci,   by = c("sci_name"     = "Scientific_name")) %>%
+    left_join(lut_bl,    by = c("Common.name"  = "English_name_BirdLife_v9")) %>%
+    left_join(lut_avi,   by = c("Common.name"  = "English_name_AviList")) %>%
+    left_join(lut_bow,   by = c("sci_name_BOW" = "Scientific_name_bow")) %>%  # <-- updated key
+    
+    mutate(
+      match_type = case_when(
+        !is.na(AvibaseID_subsp) ~ "subspecies",
+        !is.na(AvibaseID_sci)   ~ "scientific",
+        !is.na(AvibaseID_bl)    ~ "BL_common",
+        !is.na(AvibaseID_avi)   ~ "AviList_common",
+        !is.na(AvibaseID_bow)   ~ "BOW",
+        TRUE                    ~ "unmatched"
+      ),
+      Scientific_name = case_when(
+        match_type == "subspecies"     ~ Scientific_name_subsp,
+        match_type == "scientific"     ~ sci_name,
+        match_type == "BL_common"      ~ Scientific_name_bl,
+        match_type == "AviList_common" ~ Scientific_name_avi,
+        match_type == "BOW"            ~ sci_name_BOW,          # <-- use bow_corr key directly
+        TRUE                           ~ NA_character_
+      ),
+      AvibaseID = coalesce(AvibaseID_subsp, AvibaseID_sci,
+                           AvibaseID_bl, AvibaseID_avi, AvibaseID_bow),
+      Species_code_Cornell_Lab = coalesce(Species_code_Cornell_Lab_subsp,
+                                          Species_code_Cornell_Lab_sci,
+                                          Species_code_Cornell_Lab_bl,
+                                          Species_code_Cornell_Lab_avi,
+                                          Species_code_Cornell_Lab_bow),
+      BirdLife_DataZone_URL = coalesce(BirdLife_DataZone_URL_subsp,
+                                       BirdLife_DataZone_URL_sci,
+                                       BirdLife_DataZone_URL_bl,
+                                       BirdLife_DataZone_URL_avi,
+                                       BirdLife_DataZone_URL_bow),
+      Birds_of_the_World_URL = coalesce(Birds_of_the_World_URL_subsp,
+                                        Birds_of_the_World_URL_sci,
+                                        Birds_of_the_World_URL_bl,
+                                        Birds_of_the_World_URL_avi,
+                                        Birds_of_the_World_URL_bow),
+      English_name_BirdLife_v9 = Common.name,
+      Subspecies = if_else(match_type == "subspecies", sci_name, NA_character_)
+    ) %>%
+    select(-ends_with("_subsp"), -ends_with("_sci"),
+           -ends_with("_bl"),    -ends_with("_avi"),
+           -ends_with("_bow"))
+}
+
+# ── Run ────────────────────────────────────────────────────────────────────────
+HBW_Avilist <- harmonize_taxonomy(info_df2, Avilist_sel, bow_corrections)
+
+
+HBW_Avilist <- HBW_Avilist %>%
   mutate(
-    Scientific_name = case_when(
-      match_sci ~ sci_name,             
-      match_common ~ Scientific_name,       
-      TRUE ~ NA_character_
+    Species_code_Cornell_Lab = case_when(
+      # Only act on truly empty cells (NA or blank string)
+      !is.na(Species_code_Cornell_Lab) & Species_code_Cornell_Lab != "" ~ Species_code_Cornell_Lab,
+      # Extract code from URL: text between last "/" and end
+      !is.na(Birds_of_the_World_URL) & Birds_of_the_World_URL != "" ~
+        sub(".*/bow/species/([^/]+)/?.*", "\\1", Birds_of_the_World_URL),
+      TRUE ~ Species_code_Cornell_Lab
+    )
+  )
+
+manual_codes <- c(
+  "Pteroglossus erythropygius" = "pamara1",
+  "Piaya cayana"               = "squcuc1",
+  "Oxyura jamaicensis"         = "rudduc",
+  "Pterodroma cervicalis"      = "whnpet",
+  "Pyrrhura subandina"         = "paipar1",
+  "Setophaga petechia"         = "manwar1",
+  "Asthenes huancavelicae"     = "patcan1"
+)
+
+HBW_Avilist <- HBW_Avilist %>%
+  mutate(
+    Species_code_Cornell_Lab = if_else(
+      Scientific_name %in% names(manual_codes),
+      manual_codes[Scientific_name],
+      Species_code_Cornell_Lab
+    )
+  )
+
+HBW_Avilist <- HBW_Avilist %>%
+  mutate(
+    eBird_URL = if_else(
+      !is.na(Species_code_Cornell_Lab) & Species_code_Cornell_Lab != "",
+      paste0("https://ebird.org/species/", Species_code_Cornell_Lab),
+      NA_character_
     )
   ) %>%
-  select(-match_sci, -match_common) %>%
-  mutate(English_name_BirdLife_v9=Common.name)                                      #3326 spp
+  relocate(eBird_URL, .after = Species_code_Cornell_Lab)
 
-#______________________________________________________
-
-
-#How many left?
-targets_not_Avilist<- info_df2 %>% 
-  filter(!sci_name %in% HBW_Avilist$sci_name)                                     #### 147 species left     
-
-#Match based on Avilist common name
-HBW_Avilist2<- targets_not_Avilist %>% 
-  filter(Common.name %in% Avilist_sel$English_name_AviList)                        #### 16 species match based on Avilist common name
-
-#Add BL sci name column to the new list
-HBW_Avilist2 <- HBW_Avilist2 %>%
-  left_join(
-    Avilist_sel,
-    by = c("Common.name" = "English_name_AviList")
-  ) %>%
-  mutate(English_name_AviList = Common.name)
-
-#How many left now?
-targets_not_Avilist2<- targets_not_Avilist %>% 
-  filter(!Common.name %in% Avilist_sel$English_name_AviList)                      #### 131 species left     
-
-#Filter based on subspecies and add them to a BL sci name column
-HBW_Avilist3<- targets_not_Avilist2 %>% 
-  filter(sci_name %in% Avilist_sel$Subspecies)
-
-HBW_Avilist3 <- HBW_Avilist3 %>%
-  left_join(
-    Avilist_sel,
-    by = c("sci_name" = "Subspecies")
-  ) %>%
-  mutate(Subspecies = sci_name)                                                   #### 122 species match based on Avilist subspecies     
-
-                                                                               #### 3464 species harmonized HBW and Avilist!!!
-
-targets_not_Avilist3 <- targets_not_Avilist2 %>% 
-  filter(!sci_name %in% HBW_Avilist3$Subspecies)                            #### 9 species left that require manual filtering
-
-#Getting names from BOW Cornell Lab
-sci_name2<- c("Herpsilochmus frater",
-              "Ardea ibis",
-              "Dryocopus lineatus fuscipennis",
-              "Stilpnia cayana",
-              "Nesotriccus tumbezanus",
-              "Rauenia bonariensis darwinii",
-              "Chalcothraupis ruficervix",
-              "Astur atricapillus",
-              "Ramosomyia viridifrons wagneri"
-              )
-
-targets_not_Avilist3$sci_name_BOW<-sci_name2
-
-HBW_Avilist4<- targets_not_Avilist3 %>% 
-  filter(sci_name_BOW %in% Avilist_sel$Scientific_name)
-
-HBW_Avilist4 <- HBW_Avilist4 %>%
-  left_join(
-    Avilist_sel,
-    by = c("sci_name_BOW" = "Scientific_name")
-  ) %>%
-  rename(Scientific_name=sci_name_BOW)  
-
-
-
-#Bind matching lists
-HBW_Avilist5 <- dplyr::bind_rows(
-  HBW_Avilist,
-  HBW_Avilist2,
-  HBW_Avilist3,
-  HBW_Avilist4
-)                                                                                   ### 3473 fully harmonized list
-
+###########################################################
 ####
 #### 3. GET ECOLOGICAL DATA ####
 ####
@@ -238,7 +235,7 @@ HBW_Avilist5 <- dplyr::bind_rows(
 BIRDBASE <- read.csv("Data/Lists/List of Birds/BIRDBASE_v2025.csv", encoding = "latin1")
 
 #Merging to Birdbase
-HBW_ALL_MCEPB_FULL <- HBW_Avilist5%>%
+HBW_ALL_MCEPB_FULL <- HBW_Avilist%>%
   left_join(BIRDBASE,by= c("sci_name"="HBW.BirdLife.International..v9.1."))
 
 # Identify species w/ both elevations as NAs
