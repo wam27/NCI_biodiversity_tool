@@ -39,16 +39,32 @@ source("Scripts/Git/NCI_biodiversity_tool/base/functions_iucn.R")
 ####
 
 HBW_ALL <- vect("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg")      #Birds
-HBW_ALL_df<- values(HBW_ALL)
-HBW_ALL_df_unique<-HBW_ALL_df%>%
-  distinct(sci_name, .keep_all = TRUE)
+HBW_ALL_eq  <- project(HBW_ALL, "EPSG:6933")
 
-info_df<-HBW_ALL_df_unique
+# 2. Compute polygon areas ONCE
+areas <- expanse(HBW_ALL_eq, unit = "m")
+
+HBW_ALL_eq$range_area_km2 <- data.frame(
+  sci_name = HBW_ALL_eq$sci_name,
+  area_m2  = areas
+) |>
+  dplyr::group_by(sci_name) |>
+  dplyr::mutate(range_area = round(sum(area_m2) / 1e6, 1)) |>
+  dplyr::ungroup() |>
+  dplyr::pull(range_area)
+
+
+HBW_ALL_df<- values(HBW_ALL_eq)
+#HBW_ALL_df_unique<-HBW_ALL_df%>%
+#  distinct(sci_name, .keep_all = TRUE)
+
+info_df<-HBW_ALL_df
 
 #######
 #Get dat from IUCN
 
 results_df   <- run_iucn_batch(info_df)
+
 
 
 # ── Load data ──────────────────────────────────────────────────────────────────
@@ -261,8 +277,18 @@ HBW_ALL_MCEPB_FULL$min_elev[is.na(HBW_ALL_MCEPB_FULL$min_elev)] <- 0
 HBW_ALL_MCEPB_FULL$max_elev[is.na(HBW_ALL_MCEPB_FULL$max_elev)] <- 0
 
 
+# HBW_ALL_MCEPB_FULL2<-HBW_ALL_MCEPB_FULL%>% 
+#   select(-id, -sisid, -presence, -origin,        
+#        -seasonal, -source, -compiler, -data_sens, -sens_comm,     
+#        -dist_comm, -tax_comm, -generalisd, -citation, -yrcompiled,    
+#        -yrmodified, -version)
+# 
+# HBW_ALL_MCEPB_FULL3<-HBW_ALL_df%>%
+#   left_join(HBW_ALL_MCEPB_FULL2, by="sci_name")
+
+
 #Save matching species
-HBW_ALL_MCEPB_FULL <- HBW_ALL_MCEPB_FULL |>
+HBW_ALL_MCEPB_FULL3 <- HBW_ALL_MCEPB_FULL3 |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
-write.csv(HBW_ALL_MCEPB_FULL,"Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
+write.csv(HBW_ALL_MCEPB_FULL3,"Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
 

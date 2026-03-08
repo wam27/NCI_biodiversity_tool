@@ -141,6 +141,9 @@ AOI1 <- buffer(AOI1, width = 1000)                                              
 AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
 AOI3 <- vect("Data/Protected_Areas/Programas/Mosaicos/Mosaicos.shp")
 AOI4 <- vect("Data/Protected_Areas/Programas/Supermosaicos/Supermosaicos.shp")
+AOI5 <- vect("Data/Protected_Areas/ACUS_Nacional/ACUS_Nacional_20251231.shp") 
+AOI6 <- vect("Data/Protected_Areas/ACUS_Subnacional/ACUS_Subnacional_20251231.shp")
+
 
 ranges <- vect(
   "Data/Ranges/BIRDS_HBW_Birdlife/species/BOTW_2025.gpkg", layer = "all_species"    # Species ranges
@@ -150,14 +153,18 @@ layers <- list(
   country     = AOI1,
   pa          = AOI2,
   mosaic      = AOI3,
-  supermosaic = AOI4
+  supermosaic = AOI4,
+  acus_nal    = AOI5,
+  acus_subnal = AOI6
 )
 
 id_fields <- list(
   country     = "COUNTRY",     # column in countries_sv that identifies each polygon
   pa          = "Nombre_1",
   mosaic      = "Nombre",
-  supermosaic = "Nombre"
+  supermosaic = "Nombre",
+  acus_nal    = "Desig",
+  acus_subnal = "Desig"
 )
 
 out <- RANGES_MULTI(ranges    = ranges,
