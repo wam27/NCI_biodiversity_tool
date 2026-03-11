@@ -192,5 +192,12 @@ master_bird_ranges <- full%>%
   left_join(HBW_ALL_MCEPB_FULL3, by= c("sci_name", "presence", "origin","seasonal"),
             relationship = "many-to-many")
 
-write.csv(master_bird_ranges, "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv", fileEncoding = "latin1")
+master_bird_ranges <- master_bird_ranges |>
+  mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
+  mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
+
+readr::write_csv(
+  master_bird_ranges,
+  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv"
+)
 
