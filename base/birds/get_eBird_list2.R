@@ -95,6 +95,12 @@ spp_mcepb_unique <- spp_mcepb%>%
 
 write.csv(spp_mcepb,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
 
+#__________________________________________________________________________
+
+# Spatial Intersection by AOI
+
+#__________________________________________________________________________
+
 #Transform to spatial
 spp_col_vect <- vect(spp_col, geom = c("longitude", "latitude"),
                  crs  = "EPSG:4326")
@@ -123,6 +129,13 @@ ebd_aoi  <- spp_per_vect[AOI4]
 ebd_aoi_df <- as.data.frame(ebd_aoi, geom = "XY") 
 
 write.csv(ebd_aoi_df,"Data/Occurrences/eBird/eBird_AOI/Supermosaic_PER_1261.csv")
+
+
+#__________________________________________________________________________
+
+# Reading intersected occurrences with AOI
+
+#__________________________________________________________________________
 
 ebd_aoi_col<- read.csv("Data/Occurrences/eBird/eBird_AOI/NCI_COL_1103.csv", fileEncoding = "latin1")
 ebd_aoi_ecu<- read.csv("Data/Occurrences/eBird/eBird_AOI/NCI_ECU_1445.csv", fileEncoding = "latin1")
@@ -173,6 +186,13 @@ ebd_aoi_cep_uniq <- ebd_aoi_cep %>%
 
 length(unique(ebd_aoi_cep$scientific_name))
 
+
+#__________________________________________________________________________
+
+# Compute richness per AOI
+
+#__________________________________________________________________________
+
 #Transform to spatial
 ebd_aoi_epm_vect <- vect(ebd_aoi_epm, geom = c("x", "y"),
                          crs  = "EPSG:4326")
@@ -194,6 +214,13 @@ ranges_in_aoi <- r_pa[[3]]                                                      
 
 write.csv(spp_in_aoi, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEP_1884.csv", fileEncoding = "latin1")
 writeVector(ranges_in_aoi, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEP_1884.gpkg",overwrite = TRUE)
+
+
+#__________________________________________________________________________
+
+# HARMONIZATION
+
+#__________________________________________________________________________
 
 
 #Species of concern
