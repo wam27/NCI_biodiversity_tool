@@ -84,6 +84,7 @@ Avilist_sel <- Avilist_raw %>%
     Subspecies = sub("^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Scientific_name)
   ) %>%
   select(
+    Family_English_name,
     Scientific_name,
     English_name_BirdLife_v9,
     English_name_AviList,
@@ -154,7 +155,13 @@ harmonize_taxonomy <- function(df, avilist, bow_corr) {
     left_join(lut_avi,   by = c("Common.name"  = "English_name_AviList")) %>%
     left_join(lut_bow,   by = c("sci_name_BOW" = "Scientific_name_bow")) %>%  # <-- updated key
     
-    mutate(
+    mutate(Family_English_name = coalesce(
+      Family_English_name_subsp,
+      Family_English_name_sci,
+      Family_English_name_bl,
+      Family_English_name_avi,
+      Family_English_name_bow
+    ),
       match_type = case_when(
         !is.na(AvibaseID_subsp) ~ "subspecies",
         !is.na(AvibaseID_sci)   ~ "scientific",
@@ -273,7 +280,7 @@ for (i in which(rows_NA)) {
 
 
 # Replace remaining NAs with 0s
-HBW_ALL_MCEPB_FULL$min_elev[is.na(HBW_ALL_MCEPB_FULL$min_elev)] <- 0
+HBW_ALL_MCEPB_FULL[is.na(HBW_ALL_MCEPB_FULL$min_elev)] <- 0
 HBW_ALL_MCEPB_FULL$max_elev[is.na(HBW_ALL_MCEPB_FULL$max_elev)] <- 0
 
 
