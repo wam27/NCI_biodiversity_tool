@@ -8,6 +8,7 @@ library(stringr)
 library(data.table)
 library(janitor)
 library(tictoc)
+library(data.table)
 
 
 
@@ -41,7 +42,8 @@ ebd_data_mex_a <-ebd_data_mex%>%filter(approved==1) %>%
   distinct(latitude, longitude, scientific_name,.keep_all = TRUE)
 
 # ===============================
-# 2. Species list
+
+# 2. Species list from eBird website
 # ===============================
 
 species_1 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Col_1955.csv", stringsAsFactors = FALSE)
@@ -83,17 +85,21 @@ spp_mex_mis <- spp_mex%>%filter(is.na(category))%>%distinct(scientific_name)
 
 
 
-spp_mcepb <- rbind(spp_col,
+spp_mcepb2 <- rbind(spp_col,
                        spp_ecu,
                        spp_per,
                        spp_bol,
                        spp_mex)
 
-spp_mcepb_unique <- spp_mcepb%>%
+spp_mcepb_unique <- spp_mcepb2%>%
   distinct(scientific_name, .keep_all = TRUE)
 
-
-write.csv(spp_mcepb,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
+fwrite(
+  spp_mcepb2,
+  "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv",
+  bom = TRUE
+)
+#write.csv(spp_mcepb2,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv", fileEncoding = "latin1")
 
 #__________________________________________________________________________
 
@@ -218,10 +224,14 @@ writeVector(ranges_in_aoi, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEP_1884.gpk
 
 #__________________________________________________________________________
 
-# HARMONIZATION
+# HARMONIZATION OF OCCURRENCES
 
 #__________________________________________________________________________
 
+
+occ_mcepb <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
+occ_mcepb_uniq <- occ_mcepb%>%
+  distinct(scientific_name)
 
 #Species of concern
 
@@ -231,8 +241,7 @@ Avilist$Subspecies <- sub( "^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Avilist$Scien
 Birdbase <- read.csv("Data/Lists/List of Birds/BIRDBASE_v2025.csv", fileEncoding = 'latin1')
 
 
-spp_mcepb_concern<- spp_mcepb_unique%>%
-  select("scientific_name")%>%
+spp_mcepb_concern<- occ_mcepb_uniq%>%
   left_join(Birdbase%>%
               mutate(Avilist = AviList.v1.2025), 
             by = c("scientific_name"="Avilist"))#%>%
@@ -263,25 +272,10 @@ spp_mcepb_concern5 <- rbind(spp_mcepb_concern2,
                             spp_mcepb_concern3,
                             spp_mcepb_concern_mis2)
 
-spp_mcepb_concern5[spp_mcepb_concern5$scientific_name == "Euthlypis lachrymosa", "X2024.IUCN.Red.List.category"] <- "LC"
+spp_mcepb_concern5[spp_mcepb_concern5$scientific_name == "Euthlypis lachrymosa", "HBW.BirdLife.International..v9.1."] <- "Basileuterus lachrymosus"
 
 spp_mcepb_concern5 <- spp_mcepb_concern5 %>%
-  mutate(
-    X2024.IUCN.Red.List.category =
-      if_else(
-        is.na(X2024.IUCN.Red.List.category) |
-          trimws(X2024.IUCN.Red.List.category) == "",
-        "NE",
-        X2024.IUCN.Red.List.category
-      )
-  )
-
-
-IUCN_table_all <- data.frame(category=spp_mcepb_concern5$X2024.IUCN.Red.List.category)
-
-sum(sum(IUCN_table_all$category=="CR"),
-    sum(IUCN_table_all$category=="EN"),
-    sum(IUCN_table_all$category=="VU"))
+  mutate(across(where(is.character), ~ na_if(.x, "")))
 
 
 info_df<-spp_mcepb_concern5
