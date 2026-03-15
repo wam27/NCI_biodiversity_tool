@@ -227,157 +227,248 @@ writeVector(ranges_in_aoi, "Data/Occurrences/eBird/eBird_AOI/Mosaic_MEP_1884.gpk
 # HARMONIZATION OF OCCURRENCES
 
 #__________________________________________________________________________
-
+Avilist <- read.csv('Data/Lists/List of Birds/AviList-v2025-11Jun-extended.csv', fileEncoding = 'latin1')
+Avilist_sel <- Avilist %>%
+  mutate(
+    Scientific_name_spp = sub("^([^ ]+ [^ ]+).*", "\\1", Scientific_name),
+    Scientific_name_sbspp = sub("^([^ ]+) ([^ ]+) ([^ ]+).*", "\\1 \\3", Scientific_name)
+  ) %>%
+  select(
+    Family,
+    Family_English_name,
+    Scientific_name,
+    English_name_BirdLife_v9,
+    English_name_AviList,
+    Scientific_name_spp,
+    Scientific_name_sbspp,
+    Species_code_Cornell_Lab,
+    BirdLife_DataZone_URL,
+    Birds_of_the_World_URL,
+    AvibaseID
+  )
 
 occ_mcepb <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
 occ_mcepb_uniq <- occ_mcepb%>%
-  distinct(scientific_name)
+  select('scientific_name',
+         'common_name', 
+         'global_unique_identifier',
+         'taxon_concept_id')%>%
+  distinct(scientific_name, .keep_all = TRUE)
+  
+occ_avi <- occ_mcepb_uniq%>%
+  left_join(Avilist_sel%>%
+              mutate(sn = Scientific_name), 
+            by = c("scientific_name"="sn"))
 
-#Species of concern
+occ_avi_match1 <- occ_avi%>%filter(!is.na(Family))
 
-Avilist <- read.csv('Data/Lists/List of Birds/AviList-v2025-11Jun-extended.csv', fileEncoding = 'latin1')
-Avilist$Subspecies <- sub( "^([^ ]+) [^ ]+ ([^ ]+).*$", "\\1 \\2", Avilist$Scientific_name) #Get subspecies as species
+occ_avi_unmatch1 <- occ_mcepb_uniq%>%
+  anti_join(Avilist_sel,
+            by = c("scientific_name"="Scientific_name"))
 
+occ_avi2 <- occ_avi_unmatch1%>%
+  left_join(Avilist_sel%>%
+              mutate(sbspp = Scientific_name_sbspp),
+            by = c("scientific_name"="sbspp"))
+
+occ_avi_match2 <- occ_avi2%>%filter(!is.na(Family))
+
+occ_avi_unmatch2 <- occ_avi_unmatch1%>%
+  anti_join(Avilist_sel,
+            by = c("scientific_name"="Scientific_name_sbspp"))
+
+occ_avi_match3 <- occ_avi_unmatch2%>%
+  left_join(Avilist_sel%>%
+              mutate(ena = English_name_AviList),
+            by = c("common_name"="ena"))
+
+occ_avi3 <- rbind(occ_avi_match1,
+                  occ_avi_match2,
+                  occ_avi_match3)
+
+#########
 Birdbase <- read.csv("Data/Lists/List of Birds/BIRDBASE_v2025.csv", fileEncoding = 'latin1')
+oa_col <- names(occ_avi3)
 
-
-spp_mcepb_concern<- occ_mcepb_uniq%>%
+spp_mcepb_concern<- occ_avi3%>%
   left_join(Birdbase%>%
               mutate(Avilist = AviList.v1.2025), 
             by = c("scientific_name"="Avilist"))#%>%
   #distinct(Subspecies, .keep_all = TRUE)
   
 
-spp_mcepb_concern2 <- spp_mcepb_concern%>%filter(!is.na(IOC.15.1))
+spp_mcepb_concern2 <- spp_mcepb_concern%>%
+  filter(!is.na(IOC.15.1))
 
+spp_mcepb_concern_mis <- spp_mcepb_concern%>%
+  filter(is.na(IOC.15.1))%>%
+  select(all_of(oa_col))
 
-spp_mcepb_concern_mis <- spp_mcepb_concern%>%filter(is.na(IOC.15.1))%>%
-  select("scientific_name")%>%
+spp_mcepb_concern_match <- spp_mcepb_concern_mis%>%
   left_join(Birdbase%>%
               mutate(eBird_name = eBird.Clements..V2024b.), 
             by = c("scientific_name"="eBird_name"))
 
-spp_mcepb_concern3 <- spp_mcepb_concern_mis%>%filter(!is.na(IOC.15.1))
+spp_mcepb_concern3 <- spp_mcepb_concern_match%>%filter(!is.na(IOC.15.1))
+
+spp_mcepb_concern_mis2 <- spp_mcepb_concern_match%>%
+  filter(is.na(IOC.15.1))%>%
+  select(all_of(oa_col))
 
 
-spp_mcepb_concern_mis2 <- spp_mcepb_concern_mis%>%filter(is.na(IOC.15.1))%>%
-  select("scientific_name")%>%
+spp_mcepb_concern4 <- spp_mcepb_concern_mis2%>%
   left_join(Birdbase%>%
               mutate(HBW_name = HBW.BirdLife.International..v9.1.), 
-            by = c("scientific_name"="HBW_name"))
-
+            by = c("Scientific_name_spp"="HBW_name"))
 
 
 spp_mcepb_concern5 <- rbind(spp_mcepb_concern2,
                             spp_mcepb_concern3,
-                            spp_mcepb_concern_mis2)
-
-spp_mcepb_concern5[spp_mcepb_concern5$scientific_name == "Euthlypis lachrymosa", "HBW.BirdLife.International..v9.1."] <- "Basileuterus lachrymosus"
+                            spp_mcepb_concern4)
 
 spp_mcepb_concern5 <- spp_mcepb_concern5 %>%
   mutate(across(where(is.character), ~ na_if(.x, "")))
 
 
-info_df<-spp_mcepb_concern5
+info_df<-spp_mcepb_concern5%>%
+  rename(sci_name=HBW.BirdLife.International..v9.1.)
+
+
+
+
+
+
+
+
+
 
 #Elevation from IUCN rredlist R package
 
-get_elevation <- dget("Scripts/Git/NCI_biodiversity_tool/base/get_elevation_iucn_v1.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/functions_iucn.R")
 
 
-# Inicializar todas las columnas nuevas primero
-info_df$sis_id<- NA
-info_df$order<- NA
-info_df$family<- NA
-info_df$comm_name<- NA
-info_df$min_elev <- NA
-info_df$max_elev <- NA
-info_df$systems <- NA
-info_df$category <- NA
-info_df$endemic <- NA
-info_df$population_trend <- NA
-info_df$habitats <- NA
-info_df$migration <- NA
-info_df$url <- NA
 
-tic()
-# Aplicar a todas las filas
-for (i in 1:nrow(info_df)) {
-  
-  # Separar genus y species del nombre científico
-  genus <- sub(" .*", "", info_df$HBW.BirdLife.International..v9.1.[i])
-  species <- sub(".* ", "", info_df$HBW.BirdLife.International..v9.1.[i])
-  
-  tic(paste(i,info_df$HBW.BirdLife.International..v9.1.[i]))
-  
-  if (i > 1) Sys.sleep(2)
-  
-  resultado <- get_elevation(genus, species)
-  
-  info_df$sis_id[i] <- resultado$sis_id
-  info_df$order[i] <- resultado$order
-  info_df$family[i] <- resultado$family
-  info_df$comm_name[i] <- resultado$comm_name
-  info_df$min_elev[i] <- resultado$min_elev
-  info_df$max_elev[i] <- resultado$max_elev
-  info_df$systems[i] <- resultado$systems
-  info_df$category[i] <- resultado$category
-  info_df$endemic[i] <- resultado$endemic
-  info_df$population_trend[i] <- resultado$population_trend
-  info_df$habitats[i] <- resultado$habitats
-  info_df$migration[i] <- resultado$migration
-  info_df$url[i] <-  resultado$url
-  
-  toc()
-}
-toc()
+results_df   <- run_iucn_batch(info_df)
+
+
+#Which species are missing???
+spp_not_BL <- results_df %>%
+  filter(is.na(sci_name)) %>%
+  select(scientific_name)
+
+spp_not_BL2<-spp_not_BL%>%
+  left_join(ol_ec, by= c('scientific_name'='Scientific.Name.AviList'))
+
+
+
+#############
+
+#With Avilist
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/harmonize.R")
 
 
 
 
-IUCN_table_all2 <- data.frame(category=info_df$category)
-
-sum(sum(IUCN_table_all2$category=="CR", na.rm = TRUE),
-    sum(IUCN_table_all2$category=="EN", na.rm = TRUE),
-    sum(IUCN_table_all2$category=="VU", na.rm = TRUE))
-
-endemic <- sum(info_df$endemic==TRUE, na.rm = TRUE)
 
 
-info_df$Family.HBW.BirdLife.v9.1..2024.[info_df$Family.HBW.BirdLife.v9.1..2024. == ""] <- NA
-info_df$Family.AviList.v1.2025[info_df$Family.AviList.v1.2025 == ""] <- NA
+results_df2 <- harmonize_taxonomy(results_df, Avilist_sel)
 
-info_df <- info_df %>%
-  mutate(Family = coalesce(Family.AviList.v1.2025, Family.HBW.BirdLife.v9.1..2024.,Family.Clements.v2024b))
 
-info_df[info_df$scientific_name == "Formicarius destructus", 'Family'] <- "Formicariidae"
-info_df[info_df$scientific_name == "Myiarchus flavidior", 'Family'] <-"Tyrannidae"
-info_df[info_df$scientific_name == "Euthlypis lachrymosa", 'Family'] <-"Parulidae"
-info_df[info_df$scientific_name == "Vireo swainsoni", 'Family'] <-"Vireonidae"
+results_df3<- results_df2%>%
+  left_join(spp_mcepb_concern5, by='scientific_name')
 
-info_df <- info_df |>
+results_df3 <- results_df3 %>%
+  mutate(Family = coalesce(Family.AviList.v1.2025, Family.HBW.BirdLife.v9.1..2024.,Family.Clements.v2024b,Family.IOC.15.1))
+
+results_df3[results_df3$scientific_name == "Formicarius destructus", 'Family'] <- "Formicariidae"
+results_df3[results_df3$scientific_name == "Myiarchus flavidior", 'Family'] <-"Tyrannidae"
+results_df3[results_df3$scientific_name == "Euthlypis lachrymosa", 'Family'] <-"Parulidae"
+results_df3[results_df3$scientific_name == "Vireo swainsoni", 'Family'] <-"Vireonidae"
+
+
+results_df3 <- results_df3 %>%
+  mutate(iucn = coalesce(category, X2024.IUCN.Red.List.category))
+
+results_df3$iucn[is.na(results_df3$iucn)] <- "NE"
+
+results_df3 <- results_df3 %>%
+  mutate(
+    Species_code_Cornell_Lab = case_when(
+      # Only act on truly empty cells (NA or blank string)
+      !is.na(Species_code_Cornell_Lab) & Species_code_Cornell_Lab != "" ~ Species_code_Cornell_Lab,
+      # Extract code from URL: text between last "/" and end
+      !is.na(Birds_of_the_World_URL) & Birds_of_the_World_URL != "" ~
+        sub(".*/bow/species/([^/]+)/?.*", "\\1", Birds_of_the_World_URL),
+      TRUE ~ Species_code_Cornell_Lab
+    )
+  )
+
+manual_codes <- c(
+  "Pteroglossus erythropygius" = "pamara1",
+  "Piaya cayana"               = "squcuc1",
+  "Oxyura jamaicensis"         = "rudduc",
+  "Pterodroma cervicalis"      = "whnpet",
+  "Tyto furcata"               = "brnowl",
+  "Setophaga petechia"         = "manwar1",
+  "Asthenes huancavelicae"     = "patcan1"
+)
+
+results_df3 <- results_df3 %>%
+  mutate(
+    Species_code_Cornell_Lab = if_else(
+      Scientific_name %in% names(manual_codes),
+      manual_codes[Scientific_name],
+      Species_code_Cornell_Lab
+    )
+  )
+
+results_df3 <- results_df3 %>%
+  mutate(
+    eBird_URL = if_else(
+      !is.na(Species_code_Cornell_Lab) & Species_code_Cornell_Lab != "",
+      paste0("https://ebird.org/species/", Species_code_Cornell_Lab),
+      NA_character_
+    )
+  ) %>%
+  relocate(eBird_URL, .after = Species_code_Cornell_Lab)
+
+
+results_df3 <- results_df3 |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
 
-write.csv(info_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
+write.csv(results_df3,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
 
 #AOI species of concern
 
 AOI_concern <- ebd_aoi_mcepb_uniq%>%
   left_join(info_df, by="scientific_name")
 
-
-IUCN_table_AOI <- data.frame(category=AOI_concern$category)
-
-sum(sum(IUCN_table_AOI$category=="CR", na.rm = TRUE),
-    sum(IUCN_table_AOI$category=="EN", na.rm = TRUE),
-    sum(IUCN_table_AOI$category=="VU", na.rm = TRUE))
-
-endemic_AOI <- sum(AOI_concern$endemic==TRUE, na.rm = TRUE)
+info_df$Family.HBW.BirdLife.v9.1..2024.[info_df$Family.HBW.BirdLife.v9.1..2024. == ""] <- NA
+info_df$Family.AviList.v1.2025[info_df$Family.AviList.v1.2025 == ""] <- NA
 
 
 #Comparing with range data
 
-ranges_3473<- vect("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_MCEPB_3473.gpkg")
+ranges_3473<- fread("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv")
+ranges_3473_df_Uniq <-ranges_3473%>%
+  select('sci_name','scientific_name')%>%
+  distinct(sci_name, .keep_all = TRUE)
+  
+dup<-ranges_3473_df_Uniq[duplicated(ranges_3473_df_Uniq$scientific_name),]
+
+dif1<- data.frame(scientific_name=setdiff(results_df3$sci_name,ranges_3473_df_Uniq$sci_name)) #Occ not in ranges
+dif2<- data.frame(scientific_name=setdiff(ranges_3473_df$sci_name,results_df3$sci_name)) #
+
+
+dif2_sub <-dif2%>%
+  left_join(ranges_3473_df_Uniq, by=c('scientific_name'='sci_name'))
+
+
+subspecies <- dif2_sub %>%
+  filter(str_count(scientific_name.y , " ") >= 2)
+
+species <- dif2_sub %>%
+  filter(str_count(scientific_name.y , " ") < 2)
 
 
 ranges_aoi <- read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_ENM_CA_2466.csv")
