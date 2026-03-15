@@ -254,11 +254,15 @@ occ_mcepb_uniq <- occ_mcepb%>%
          'global_unique_identifier',
          'taxon_concept_id')%>%
   distinct(scientific_name, .keep_all = TRUE)
+
   
-occ_avi <- occ_mcepb_uniq%>%
-  left_join(Avilist_sel%>%
-              mutate(sn = Scientific_name), 
-            by = c("scientific_name"="sn"))
+occ_avi <- occ_mcepb_uniq %>%
+  left_join(
+    Avilist_sel %>%
+      mutate(sn = Scientific_name),
+    by = c("scientific_name" = "sn")
+  ) %>%
+  mutate(avilist_source = "species")
 
 occ_avi_match1 <- occ_avi%>%filter(!is.na(Family))
 
@@ -269,7 +273,8 @@ occ_avi_unmatch1 <- occ_mcepb_uniq%>%
 occ_avi2 <- occ_avi_unmatch1%>%
   left_join(Avilist_sel%>%
               mutate(sbspp = Scientific_name_sbspp),
-            by = c("scientific_name"="sbspp"))
+            by = c("scientific_name"="sbspp")) %>%
+  mutate(avilist_source = "subspecies")
 
 occ_avi_match2 <- occ_avi2%>%filter(!is.na(Family))
 
@@ -280,7 +285,8 @@ occ_avi_unmatch2 <- occ_avi_unmatch1%>%
 occ_avi_match3 <- occ_avi_unmatch2%>%
   left_join(Avilist_sel%>%
               mutate(ena = English_name_AviList),
-            by = c("common_name"="ena"))
+            by = c("common_name"="ena"))%>%
+  mutate(avilist_source = "common_name")
 
 occ_avi3 <- rbind(occ_avi_match1,
                   occ_avi_match2,
@@ -293,8 +299,8 @@ oa_col <- names(occ_avi3)
 spp_mcepb_concern<- occ_avi3%>%
   left_join(Birdbase%>%
               mutate(Avilist = AviList.v1.2025), 
-            by = c("scientific_name"="Avilist"))#%>%
-  #distinct(Subspecies, .keep_all = TRUE)
+            by = c("scientific_name"="Avilist")) %>%
+mutate(birdbase_source = "avilist_2025")
   
 
 spp_mcepb_concern2 <- spp_mcepb_concern%>%
@@ -307,7 +313,8 @@ spp_mcepb_concern_mis <- spp_mcepb_concern%>%
 spp_mcepb_concern_match <- spp_mcepb_concern_mis%>%
   left_join(Birdbase%>%
               mutate(eBird_name = eBird.Clements..V2024b.), 
-            by = c("scientific_name"="eBird_name"))
+            by = c("scientific_name"="eBird_name"))%>%
+  mutate(birdbase_source = "eBird_2024")
 
 spp_mcepb_concern3 <- spp_mcepb_concern_match%>%filter(!is.na(IOC.15.1))
 
@@ -319,7 +326,8 @@ spp_mcepb_concern_mis2 <- spp_mcepb_concern_match%>%
 spp_mcepb_concern4 <- spp_mcepb_concern_mis2%>%
   left_join(Birdbase%>%
               mutate(HBW_name = HBW.BirdLife.International..v9.1.), 
-            by = c("Scientific_name_spp"="HBW_name"))
+            by = c("Scientific_name_spp"="HBW_name"))%>%
+  mutate(birdbase_source = "HBW_9.1")
 
 
 spp_mcepb_concern5 <- rbind(spp_mcepb_concern2,
@@ -328,6 +336,51 @@ spp_mcepb_concern5 <- rbind(spp_mcepb_concern2,
 
 spp_mcepb_concern5 <- spp_mcepb_concern5 %>%
   mutate(across(where(is.character), ~ na_if(.x, "")))
+
+###########
+HBW <- read.csv("Data/Lists/List of Birds/HBW-Birdlife/HBW-BL_world_checklist/Handbook of the Birds of the World and BirdLife International Digital Checklist of the Birds of the World_Version_10.csv", fileEncoding = 'latin1')
+
+HBW_sn<- HBW%>%
+  select(Scientific.name)
+
+HBW_sn2 <- HBW_sn %>%
+  mutate(
+    HBW.BirdLife.International..v9.1. = sub("^([^ ]+ [^ ]+).*", "\\1", Scientific.name),
+    hbw_sbspp = sub("^([^ ]+) ([^ ]+) ([^ ]+).*", "\\1 \\3", Scientific.name)
+  )
+
+
+spp_mcepb_miss_HBW <- spp_mcepb_concern5%>%
+  filter(is.na(HBW.BirdLife.International..v9.1.))%>%
+  select(scientific_name,AvibaseID)
+
+
+spp_mcepb_match_HBW <- spp_mcepb_miss_HBW%>%
+  left_join(HBW_sn2, by=c("scientific_name"="hbw_sbspp"))%>%
+  mutate(other_source = "HBW_10_sbspp")
+
+spp_mcepb_miss_HBW2 <- spp_mcepb_match_HBW%>%filter(is.na(hbw_spp))
+
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/avibaseid.R")
+
+ab_id<- str_extract(spp_mcepb_miss_HBW2$AvibaseID, "(?<=avibase-)[A-F0-9]+")
+  
+species_parent <- sapply(ab_id, get_parent_species)
+
+sp<- data.frame(AvibaseID = spp_mcepb_miss_HBW2$AvibaseID, 
+                hbw_spp=species_parent,
+                other_source = "avibase")
+
+rownames(sp) <- NULL
+
+
+spp_mcepb_match_HBW2<- spp_mcepb_match_HBW%>%
+  left_join(sp, by='AvibaseID')
+
+
+
+
+
 
 
 info_df<-spp_mcepb_concern5%>%
