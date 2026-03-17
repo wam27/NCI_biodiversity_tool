@@ -132,8 +132,8 @@ run_iucn_batch <- function(species_df,
                            checkpoint_every = CHECKPOINT_EVERY) {
   
   # Validate column names
-  #if (!"sci_name" %in% names(species_df))
-   # stop("species_df must have a column named 'sci_name'")
+  if (!"sci_name" %in% names(species_df))
+   stop("species_df must have a column named 'sci_name'")
   
   # Check API key
   api_key <- Sys.getenv("IUCN_REDLIST_KEY")
@@ -160,7 +160,7 @@ run_iucn_batch <- function(species_df,
     idx <- todo_ids[i]
     
     # Split sci_name into genus + species on the fly
-    parts <- strsplit(species_df[[1]][idx], " ")[[1]]
+    parts <- strsplit(species_df$sci_name[idx], " ")[[1]]
     g     <- parts[1]
     s     <- parts[2]
     
