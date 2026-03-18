@@ -1,5 +1,6 @@
 library(terra)
 library(data.table)
+library(stringr)
 
 source("Scripts/Git/NCI_biodiversity_tool/base//birds/points_multi.R")
 
@@ -76,14 +77,14 @@ results <- POINTS_MULTI(
     acus_subnal = acus_sub_sv,
     potenciales = potenciales_sv
   ),
-  id_fields  = list(
-    country     = "country",
-    pa          = "nombre_1",
-    mosaic      = "nombre",
-    supermosaic = "nombre",
-    acus_nal    = "desig",
-    acus_subnal = "desig",
-    potenciales = "nombre"
+  id_fields <- list(
+    country     = "COUNTRY",     # column in countries_sv that identifies each polygon
+    pa          = "Nombre_1",
+    mosaic      = "Nombre",
+    supermosaic = "Nombre",
+    acus_nal    = "Desig",
+    acus_subnal = "Desig",
+    potenciales = "Nombre"
   ),
   extra_cols = c(
     "family", "family_english_name", "iucn", "iucn_group",
@@ -92,3 +93,13 @@ results <- POINTS_MULTI(
   )
 )
 
+full_occ<-results$all_spp_pa   
+full_occ <- full_occ |>
+  mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
+  mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
+
+fwrite(
+  full_occ,
+  "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI.csv",
+  bom = TRUE
+)
