@@ -506,6 +506,19 @@ write.csv(results_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv
 #Comparing with range data
 
 results_df<- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
+occ_mcepb<- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
+
+occ_mcepb_sel <- occ_mcepb%>%
+  select(scientific_name, checklist_id,iba_code,sampling_event_identifier,protocol_name,
+         duration_minutes,effort_distance_km, all_species_reported,latitude, longitude)%>%
+  distinct(scientific_name, latitude, longitude, .keep_all = TRUE)
+
+
+occ_mcepb_full <- occ_mcepb_sel%>%
+  left_join(results_df, by='scientific_name')
+
+fwrite(occ_mcepb_full,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.csv", bom = TRUE)
+
 results_df_mis<-results_df%>%
   filter(is.na(results_df$X2024.IUCN.Red.List.category))
 
@@ -530,7 +543,7 @@ ranges_3473_df_Uniq <-ranges_3473%>%
   select('sci_name','common_name')%>%
   distinct(sci_name, .keep_all = TRUE)%>%
   left_join(Avilist_sel%>%
-              select(Scientific_name_spp,Scientific_name_sbspp)%>%
+              select(Scientific_name ,Scientific_name_spp,Scientific_name_sbspp)%>%
               distinct(Scientific_name_sbspp, .keep_all = TRUE),
             by= c('sci_name'='Scientific_name_sbspp'))
 

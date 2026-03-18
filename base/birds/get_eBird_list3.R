@@ -86,10 +86,10 @@ spp_mex_mis <- spp_mex%>%filter(is.na(category))%>%distinct(scientific_name)
 
 
 spp_mcepb2 <- rbind(spp_col,
-                    spp_ecu,
-                    spp_per,
-                    spp_bol,
-                    spp_mex)
+                       spp_ecu,
+                       spp_per,
+                       spp_bol,
+                       spp_mex)
 
 spp_mcepb_unique <- spp_mcepb2%>%
   distinct(scientific_name, .keep_all = TRUE)
@@ -109,7 +109,7 @@ fwrite(
 
 #Transform to spatial
 spp_col_vect <- vect(spp_col, geom = c("longitude", "latitude"),
-                     crs  = "EPSG:4326")
+                 crs  = "EPSG:4326")
 
 spp_ecu_vect <- vect(spp_ecu, geom = c("longitude", "latitude"),
                      crs  = "EPSG:4326")
@@ -255,7 +255,7 @@ occ_mcepb_uniq <- occ_mcepb%>%
          'taxon_concept_id')%>%
   distinct(scientific_name, .keep_all = TRUE)
 
-
+  
 
 occ_avi <- occ_mcepb_uniq %>%
   left_join(
@@ -301,8 +301,8 @@ spp_mcepb_concern<- occ_avi3%>%
   left_join(Birdbase%>%
               mutate(Avilist = AviList.v1.2025), 
             by = c("scientific_name"="Avilist")) %>%
-  mutate(birdbase_source = "avilist_2025")
-
+mutate(birdbase_source = "avilist_2025")
+  
 
 spp_mcepb_concern2 <- spp_mcepb_concern%>%
   filter(!is.na(IOC.15.1))
@@ -382,7 +382,7 @@ spp_mcepb_miss_HBW2 <- spp_mcepb_match_HBW%>%filter(is.na(HBW.BirdLife.Internati
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/avibaseid.R")
 
 ab_id<- str_extract(spp_mcepb_miss_HBW2$AvibaseID, "(?<=avibase-)[A-F0-9]+")
-
+  
 species_parent <- sapply(ab_id, get_parent_species)
 
 sp<- data.frame(scientific_name= spp_mcepb_miss_HBW2$scientific_name,
@@ -554,7 +554,7 @@ ranges_3473_df_Uniq <-ranges_3473%>%
               select(Scientific_name_spp,Scientific_name_sbspp)%>%
               distinct(Scientific_name_sbspp, .keep_all = TRUE),
             by= c('sci_name'='Scientific_name_sbspp'))
-
+  
 ranges_3473_df_Uniq <- ranges_3473_df_Uniq %>%
   mutate(
     sci_name2 = case_when(
@@ -569,7 +569,7 @@ ranges_3473_df_Uniq2 <- ranges_3473_df_Uniq %>%
               distinct(Scientific_name_sbspp, .keep_all = TRUE)%>%
               mutate(sn_sbspp = Scientific_name_sbspp),
             by= c('Scientific_name_spp'='sn_sbspp'))
-
+  
 ranges_3473_df_Uniq2 <- ranges_3473_df_Uniq2 %>%
   mutate(
     sci_name3 = coalesce(Scientific_name_spp.y, sci_name)
