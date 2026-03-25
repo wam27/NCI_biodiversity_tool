@@ -20,6 +20,14 @@ AOH_Huang_100 <- AOH_list%>%
   filter(Area_km2<=100000, !is.na(AOH_km2_H))
 
 
+template <- rast(
+  xmin = -180, xmax = 180,
+  ymin = -90, ymax = 90,
+  resolution = 0.01,   # coarser = manageable size
+  crs = "EPSG:4326"
+)
+
+
 #---------------------------
 # 2. FUNCTION
 #---------------------------
@@ -56,9 +64,71 @@ rasterize_species <- function(sp_name) {
 # 3. PROCESS ALL SPECIES
 #---------------------------
 
-rasters_list <- lapply(species_list, rasterize_species)
+rasters_list <- lapply(species_50, rasterize_species)
 
-names(rasters_list) <- species_list
 
-# Remove NULLs
-rasters_list <- rasters_list[!sapply(rasters_list, is.null)]
+align_raster <- function(r, template) {
+  
+  # Reproject if CRS differs
+  if (!same.crs(r, template)) {
+    r <- project(r, template)
+  }
+  
+  # Resample to match resolution + grid
+  if (!compareGeom(r, template, stopOnError = FALSE)) {
+    r <- resample(r, template, method = "near")
+  }
+  
+  return(r)
+}
+
+
+aligned_list <- lapply(rasters_list, align_raster, template = template)
+
+r_stack <- rast(aligned_list)
+richness <- sum(r_stack, na.rm=TRUE)
+
+writeRaster(
+  richness,
+  "Data/AOHs/Huang_2021/AOH_50k_v2.tif",
+  overwrite = TRUE,
+  datatype = "INT2U",
+  gdal = c(
+    "COMPRESS=LZW",
+    "TILED=YES"
+  )
+)
+
+system("gdaladdo -r average Data/AOHs/Huang_2021/AOH_50k_v2.tif 2 4 8 16 32")
+
+
+# Aggregate
+r_5km <- aggregate(richness, fact=5, fun=sum)
+
+# Save optimized
+writeRaster(
+  r_5km,
+  "Data/AOHs/Huang_2021/AOH_50k_v2_5km.tif",
+  overwrite=TRUE,
+  datatype="INT2U",
+  gdal=c("COMPRESS=LZW","TILED=YES")
+)
+
+# Add pyramids
+system("gdaladdo -r average Data/AOHs/Huang_2021/AOH_50k_v2_5km.tif 2 4 8 16")
+
+
+# Aggregate
+r_10km <- aggregate(richness, fact=10, fun=sum)
+
+# Save optimized
+writeRaster(
+  r_10km,
+  "Data/AOHs/Huang_2021/AOH_50k_v2_10km.tif",
+  overwrite=TRUE,
+  datatype="INT2U",
+  gdal=c("COMPRESS=LZW","TILED=YES")
+)
+
+# Add pyramids
+system("gdaladdo -r average Data/AOHs/Huang_2021/AOH_50k_v2_10km.tif 2 4 8")

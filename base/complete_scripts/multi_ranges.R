@@ -12,7 +12,7 @@ require(terra)
 #                  mosaic  = mosaics_sv,
 #                  supermosaic = supermosaics_sv)
 # id_fields : named list of column names to use as polygon ID per layer e.g.:
-#             list(country = "NAME", pa = "NAME", mosaic = "ID", supermosaic = "ID")
+#             list(country = "country", pa = "nombre_1", mosaic = "nombre")
 #             If NULL, a sequential ca_id is created automatically
 #______________________________________________________________________________
 
@@ -25,7 +25,7 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
   
   # Convert ranges attributes to data.frame ONCE — reused in every layer
   ranges_df <- as.data.frame(ranges)
-  ranges_df$range_idx <- seq_len(nrow(ranges))   # index to join back on
+  ranges_df$range_idx <- seq_len(nrow(ranges))
   
   results <- lapply(names(layers), function(layer_name) {
     
@@ -48,12 +48,12 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       return(list(richness = NULL, spp_pa_df = NULL, aoi_ranges = NULL))
     }
     
-    # ── Long table: ALL range columns + polygon id ─────────────────────────── 
+    # ── Long table: ALL range columns + polygon id ────────────────────────────
     rel_df <- data.frame(
       range_idx = idx[, 1],
       poly_idx  = idx[, 2]
     ) %>%
-      left_join(ranges_df, by = "range_idx") %>%          # <-- all range columns
+      left_join(ranges_df, by = "range_idx") %>%
       mutate(
         poly_id = as.data.frame(lyr)[[id_col]][poly_idx],
         layer   = layer_name
@@ -69,6 +69,80 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       ) %>%
       rename(!!id_col := poly_id)
     
+    # ── Join area and country from spatial layer ───────────────────────────────
+    lyr_df <- as.data.frame(lyr) %>%
+      dplyr::select(
+        all_of(id_col),
+        dplyr::any_of(c("area_sqkm", "area_ha", "pais", "country"))
+      ) %>%
+      # normalize country column to pais if needed
+      dplyr::mutate(
+        pais = dplyr::coalesce(
+          if ("pais"    %in% names(.)) pais    else NA_character_,
+          if ("country" %in% names(.)) country else NA_character_
+        )
+      ) %>%
+      dplyr::select(-dplyr::any_of("country"))
+    
+    richness_df <- richness_df %>%
+      dplyr::left_join(lyr_df, by = id_col)
+    
+    # ── Richness per area ─────────────────────────────────────────────────────
+    richness_df <- richness_df %>%
+      dplyr::mutate(
+        richness_per_km2   = dplyr::if_else(
+          !is.na(area_sqkm) & area_sqkm > 0,
+          round(richness / area_sqkm, 4),
+          NA_real_
+        ),
+        richness_per_100ha = dplyr::if_else(
+          !is.na(area_ha) & area_ha > 0,
+          round(richness / (area_ha / 100), 4),
+          NA_real_
+        )
+      )
+    
+    # ── Biodiversity surplus (species-area relationship residuals) ────────────
+    sar_data <- richness_df %>%
+      dplyr::filter(!is.na(area_sqkm), area_sqkm > 0, richness > 0) %>%
+      dplyr::mutate(
+        log_area     = log10(area_sqkm + 1),
+        log_richness = log10(richness  + 1)
+      )
+    
+    if (nrow(sar_data) > 2) {
+      sar_model <- lm(log_richness ~ log_area, data = sar_data)
+      
+      richness_df <- richness_df %>%
+        dplyr::mutate(
+          log_area           = log10(area_sqkm + 1),
+          richness_expected  = 10^predict(sar_model, newdata = data.frame(log_area = log10(area_sqkm + 1))),
+          biodiv_surplus     = round(richness - richness_expected, 2),
+          biodiv_surplus_std = round(scale(richness - richness_expected)[, 1], 3)
+        ) %>%
+        dplyr::select(-log_area)
+    } else {
+      richness_df <- richness_df %>%
+        dplyr::mutate(
+          richness_expected  = NA_real_,
+          biodiv_surplus     = NA_real_,
+          biodiv_surplus_std = NA_real_
+        )
+    }
+    
+    # ── Richness as % of country max ──────────────────────────────────────────
+    if ("pais" %in% names(richness_df)) {
+      richness_df <- richness_df %>%
+        dplyr::group_by(pais) %>%
+        dplyr::mutate(
+          richness_pct_country = round(richness / max(richness, na.rm = TRUE) * 100, 1)
+        ) %>%
+        dplyr::ungroup()
+    } else {
+      richness_df <- richness_df %>%
+        dplyr::mutate(richness_pct_country = NA_real_)
+    }
+    
     # ── Full species x polygon table with polygon attributes ──────────────────
     spp_pa_df <- rel_df %>%
       group_by(poly_id) %>%
@@ -77,6 +151,12 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       left_join(
         as.data.frame(lyr) %>% mutate(poly_id = as.data.frame(lyr)[[id_col]]),
         by = "poly_id", relationship = "many-to-many"
+      ) %>%
+      # Join normalized richness metrics back in
+      dplyr::left_join(
+        richness_df |> dplyr::rename(poly_id = !!id_col),
+        by     = "poly_id",
+        suffix = c("", "_agg")
       )
     
     # ── Spatial polygons with richness joined back ────────────────────────────
@@ -84,9 +164,9 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
     values(lyr_out)$richness[is.na(values(lyr_out)$richness)] <- 0
     lyr_out$layer <- layer_name
     
-    # ── Ranges that intersect this layer (with all original columns) ──────────
+    # ── Ranges that intersect this layer ─────────────────────────────────────
     hit_range_idx <- unique(idx[, 1])
-    aoi_ranges    <- ranges[hit_range_idx]             # preserves all SpatVector columns
+    aoi_ranges    <- ranges[hit_range_idx]
     
     message("  ", layer_name, ": ", n_distinct(rel_df$sci_name),
             " species across ", n_distinct(rel_df$poly_id), " polygons")
@@ -125,14 +205,33 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
 #______________________________________________________________________________
 # USAGE
 #______________________________________________________________________________
+setwd("D:/Projects2026/NCI_2026")
+require(stringr)
+
+
 AOI1 <- vect("Data/CountryBoundaries/MCEPB.gpkg")                                    # Area of Interest (any polygon where richness needs to be estimated)                                    
 AOI1 <- buffer(AOI1, width = 1000)                                                    # Buffer if required
 AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
-AOI3 <- vect("Data/Protected_Areas/Programas/Mosaicos/Mosaicos.shp")
-AOI4 <- vect("Data/Protected_Areas/Programas/Supermosaicos/Supermosaicos.shp")
-AOI5 <- vect("Data/Protected_Areas/ACUS_Nacional/ACUS_Nacional_20251231.shp") 
-AOI6 <- vect("Data/Protected_Areas/ACUS_Subnacional/ACUS_Subnacional_20251231.shp")
-AOI7 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas.shp")
+#AOI4 <- vect("Data/Protected_Areas/ACUS_Nacional/ACUS_Nacional_20251231.shp") 
+#AOI5 <- vect("Data/Protected_Areas/ACUS_Subnacional/ACUS_Subnacional_20251231.shp")
+AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
+AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
+
+
+add_area <- function(sv, crs = "EPSG:6933") {
+  areas <- expanse(project(sv, crs), unit = "m")
+  sv$area_sqkm <- round(areas / 1e6, 2)
+  sv$area_ha   <- round(areas / 1e4, 1)
+  sv
+}
+
+AOI1    <- add_area(AOI1)
+AOI2           <- add_area(AOI2)
+AOI3      <- add_area(AOI3)
+AOI4  <- add_area(AOI4)
+AOI5     <- add_area(AOI5)
+
 
 
 ranges <- vect(
@@ -142,22 +241,22 @@ ranges <- vect(
 layers <- list(
   country     = AOI1,
   pa          = AOI2,
-  mosaic      = AOI3,
-  supermosaic = AOI4,
-  acus_nal    = AOI5,
-  acus_subnal = AOI6,
-  potenciales = AOI7
+  programs    = AOI3,
+  #acus_nal    = AOI5,
+  #acus_subnal = AOI6,
+  potenciales = AOI4,
+  wdpa        = AOI5
   
 )
 
 id_fields <- list(
   country     = "COUNTRY",     # column in countries_sv that identifies each polygon
   pa          = "Nombre_1",
-  mosaic      = "Nombre",
-  supermosaic = "Nombre",
-  acus_nal    = "Desig",
-  acus_subnal = "Desig",
-  potenciales = "Nombre"
+  programs      = "Nombre",
+  #acus_nal    = "Desig",
+  #acus_subnal = "Desig",
+  potenciales = "Nombre",
+  wdpa        = "NAME"
 )
 
 out <- RANGES_MULTI(ranges    = ranges,
@@ -190,9 +289,22 @@ write.csv(full, "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_3473_multi.cs
 #####
 full<-read.csv("Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/BOTW_3473_multi.csv", fileEncoding = "latin1")
 
+HBW_ALL_MCEPB_FULL3<-read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
+
+fam<-read.csv("Data/Lists/List of Birds/family_eng_names.csv")
+
+
+HBW_ALL_MCEPB_FULL3<-HBW_ALL_MCEPB_FULL3%>%
+  left_join(fam%>%
+              distinct(sci_name, .keep_all = TRUE), 
+            by= 'sci_name')
+
 master_bird_ranges <- full%>%
   left_join(HBW_ALL_MCEPB_FULL3, by= c("sci_name", "presence", "origin","seasonal"),
             relationship = "many-to-many")
+
+
+
 
 master_bird_ranges <- master_bird_ranges |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
@@ -203,3 +315,16 @@ readr::write_csv(
   "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv"
 )
 
+matrix_df <- master_bird_ranges %>%  
+  filter(seasonal>1)%>% # presence = 1
+  distinct(sci_name, layer) %>% 
+  mutate(value = 1) %>%     
+  pivot_wider(
+    names_from = layer,
+    values_from = value,
+    values_fill = 0)
+
+readr::write_csv(
+  matrix_df,
+  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/migratory.csv"
+)
