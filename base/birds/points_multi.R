@@ -35,7 +35,7 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
     lyr_df_full <- as.data.frame(lyr)
     
     # ── Points within polygons ─────────────────────────────────────────────────
-    extr <- terra::extract(lyr, points, touches = FALSE)
+    extr <- terra::extract(lyr, points)
     data.table::setDT(extr)
     data.table::setnames(extr, 1, "point_idx")
     
@@ -44,9 +44,12 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
       return(list(richness = NULL, spp_pa_df = NULL))
     }
     
-    # ── Filter and join point attributes using data.table ─────────────────────
+    # Only keep point_idx and id_col from extract output
+    extr <- extr[, .SD, .SDcols = c("point_idx", id_col)]
     extr <- extr[!is.na(extr[[id_col]])]
-    rel_df <- merge(extr, points_df, by = "point_idx", suffixes = c("_poly", "_spp"))
+    
+    rel_df <- merge(extr, points_df, by = "point_idx",
+                    allow.cartesian = TRUE)
     rel_df[, poly_id := .SD[[id_col]], .SDcols = id_col]
     rel_df[, layer   := layer_name]
     
@@ -64,7 +67,11 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
     # ── Join area and country from spatial layer ───────────────────────────────
     area_cols <- intersect(c(id_col, "area_sqkm", "area_ha", "pais", "country"),
                            names(lyr_df_full))
-    lyr_area  <- data.table::as.data.table(lyr_df_full[, area_cols, drop = FALSE])
+    lyr_area <- data.table::as.data.table(lyr_df_full) |>
+      _[, .SD, .SDcols = intersect(
+        c(id_col, "area_sqkm", "area_ha", "pais", "country", "COUNTRY"),
+        names(lyr_df_full)
+      )]
     
     # Normalize pais/country
     if (!"pais" %in% names(lyr_area) && "country" %in% names(lyr_area)) {
@@ -114,7 +121,7 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
     data.table::setnames(richness_for_join, id_col, "poly_id")
     
     spp_pa_df <- merge(rel_df, richness_for_join,
-                       by = "poly_id", suffixes = c("", "_agg"), all.x = TRUE)
+                       by = "poly_id", suffixes = c("", "_agg"), all.x = TRUE, allow.cartesian = TRUE)
     
     # ── Spatial polygons with richness joined back ─────────────────────────────
     lyr_out       <- merge(lyr, as.data.frame(richness_dt), by = id_col, all.x = TRUE)

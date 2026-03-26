@@ -248,11 +248,20 @@ Avilist_sel <- Avilist %>%
   )
 
 occ_mcepb <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
-occ_mcepb_uniq <- occ_mcepb%>%
+occ_mcepb$sensitive<- as.integer(0)
+
+data_sens <- fread("Data/Occurrences/eBird/sensitive/occ_sensitive_21.csv")
+data_sens$sensitive<- as.integer(1)
+
+occ_mcepb2 <-rbind(occ_mcepb,
+                  data_sens)
+
+occ_mcepb_uniq <- occ_mcepb2%>%
   select('scientific_name',
          'common_name', 
          'global_unique_identifier',
-         'taxon_concept_id')%>%
+         'taxon_concept_id',
+         'sensitive')%>%
   distinct(scientific_name, .keep_all = TRUE)
 
   
@@ -508,9 +517,10 @@ write.csv(results_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv
 results_df<- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
 occ_mcepb<- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
 
-occ_mcepb_sel <- occ_mcepb%>%
+occ_mcepb_sel <- occ_mcepb2%>%
   select(scientific_name, checklist_id,iba_code,sampling_event_identifier,protocol_name,
-         duration_minutes,effort_distance_km, all_species_reported,latitude, longitude)%>%
+         duration_minutes,effort_distance_km, all_species_reported,latitude, longitude, sensitive
+         )%>%
   distinct(scientific_name, latitude, longitude, .keep_all = TRUE)
 
 
