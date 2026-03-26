@@ -1,14 +1,19 @@
 require(dplyr)
 require(terra)
-require(data.table)
 
 #______________________________________________________________________________
 # GENERALIZED MULTI-LAYER SPECIES RICHNESS INTERSECTION
 #______________________________________________________________________________
 # ranges    : SpatVector of species ranges (must have sci_name column)
 # spp_name  : character vector of species names (same order as ranges)
-# layers    : named list of SpatVectors
-# id_fields : named list of column names to use as polygon ID per layer
+# layers    : named list of SpatVectors e.g.:
+#             list(country = countries_sv,
+#                  pa      = pa_sv,
+#                  mosaic  = mosaics_sv,
+#                  supermosaic = supermosaics_sv)
+# id_fields : named list of column names to use as polygon ID per layer e.g.:
+#             list(country = "country", pa = "nombre_1", mosaic = "nombre")
+#             If NULL, a sequential ca_id is created automatically
 #______________________________________________________________________________
 
 RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
@@ -18,11 +23,9 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
     ranges$sci_name <- spp_name
   }
   
-  # ── Convert ranges to data.frame ONCE ─────────────────────────────────────
-  message("Preparing ranges data...")
+  # Convert ranges attributes to data.frame ONCE — reused in every layer
   ranges_df <- as.data.frame(ranges)
-  ranges_df$range_idx <- seq_len(nrow(ranges_df))
-  data.table::setDT(ranges_df)
+  ranges_df$range_idx <- seq_len(nrow(ranges))
   
   results <- lapply(names(layers), function(layer_name) {
     
@@ -36,11 +39,8 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       id_col    <- "ca_id"
     }
     
-    # ── Convert lyr to data.frame ONCE per layer ───────────────────────────── 
-    lyr_df_full <- data.table::as.data.table(as.data.frame(lyr))
-    
     # ── Intersection ──────────────────────────────────────────────────────────
-    rel <- terra::relate(ranges, lyr, relation = "intersects")
+    rel <- relate(ranges, lyr, relation = "intersects")
     idx <- which(rel, arr.ind = TRUE)
     
     if (nrow(idx) == 0) {
@@ -48,105 +48,132 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       return(list(richness = NULL, spp_pa_df = NULL, aoi_ranges = NULL))
     }
     
-    # ── Long table: range columns + polygon id ────────────────────────────────
-    rel_dt <- data.table::data.table(
+    # ── Long table: ALL range columns + polygon id ────────────────────────────
+    rel_df <- data.frame(
       range_idx = idx[, 1],
       poly_idx  = idx[, 2]
-    )
-    
-    # Join range attributes
-    rel_dt <- merge(rel_dt, ranges_df, by = "range_idx", allow.cartesian = TRUE)
-    
-    # Add poly_id — only id_col from lyr, not all polygon attributes
-    poly_ids <- lyr_df_full[[id_col]][rel_dt$poly_idx]
-    rel_dt[, poly_id := poly_ids]
-    rel_dt[, layer   := layer_name]
+    ) %>%
+      left_join(ranges_df, by = "range_idx") %>%
+      mutate(
+        poly_id = as.data.frame(lyr)[[id_col]][poly_idx],
+        layer   = layer_name
+      )
     
     # ── Species richness per polygon ──────────────────────────────────────────
-    richness_dt <- rel_dt[
-      !is.na(poly_id),
-      .(
-        richness = data.table::uniqueN(sci_name),
-        spp_list = paste(sort(unique(sci_name)), collapse = "; ")
-      ),
-      by = poly_id
-    ]
-    data.table::setnames(richness_dt, "poly_id", id_col)
+    richness_df <- rel_df %>%
+      group_by(poly_id) %>%
+      summarise(
+        richness = n_distinct(sci_name),
+        spp_list = paste(sort(unique(sci_name)), collapse = "; "),
+        .groups  = "drop"
+      ) %>%
+      rename(!!id_col := poly_id)
     
     # ── Join area and country from spatial layer ───────────────────────────────
-    area_cols <- intersect(
-      c(id_col, "area_sqkm", "area_ha", "pais", "country"),
-      names(lyr_df_full)
-    )
-    lyr_area <- lyr_df_full[, .SD, .SDcols = area_cols]
+    lyr_df <- as.data.frame(lyr) %>%
+      dplyr::select(
+        all_of(id_col),
+        dplyr::any_of(c("area_sqkm", "area_ha", "pais", "country"))
+      ) %>%
+      # normalize country column to pais if needed
+      dplyr::mutate(
+        pais = dplyr::coalesce(
+          if ("pais"    %in% names(.)) pais    else NA_character_,
+          if ("country" %in% names(.)) country else NA_character_
+        )
+      ) %>%
+      dplyr::select(-dplyr::any_of("country"))
     
-    # Normalize pais/country
-    if (!"pais" %in% names(lyr_area) && "country" %in% names(lyr_area)) {
-      data.table::setnames(lyr_area, "country", "pais")
-    }
-    if ("country" %in% names(lyr_area)) lyr_area[, country := NULL]
-    
-    richness_dt <- merge(richness_dt, lyr_area, by = id_col, all.x = TRUE)
+    richness_df <- richness_df %>%
+      dplyr::left_join(lyr_df, by = id_col)
     
     # ── Richness per area ─────────────────────────────────────────────────────
-    richness_dt[, richness_per_km2   := data.table::fifelse(
-      !is.na(area_sqkm) & area_sqkm > 0, round(richness / area_sqkm, 4), NA_real_)]
-    richness_dt[, richness_per_100ha := data.table::fifelse(
-      !is.na(area_ha) & area_ha > 0, round(richness / (area_ha / 100), 4), NA_real_)]
+    richness_df <- richness_df %>%
+      dplyr::mutate(
+        richness_per_km2   = dplyr::if_else(
+          !is.na(area_sqkm) & area_sqkm > 0,
+          round(richness / area_sqkm, 4),
+          NA_real_
+        ),
+        richness_per_100ha = dplyr::if_else(
+          !is.na(area_ha) & area_ha > 0,
+          round(richness / (area_ha / 100), 4),
+          NA_real_
+        )
+      )
     
-    # ── Biodiversity surplus (SAR residuals) ──────────────────────────────────
-    sar_data <- richness_dt[!is.na(area_sqkm) & area_sqkm > 0 & richness > 0]
-    sar_data[, log_area     := log10(area_sqkm + 1)]
-    sar_data[, log_richness := log10(richness  + 1)]
+    # ── Biodiversity surplus (species-area relationship residuals) ────────────
+    sar_data <- richness_df %>%
+      dplyr::filter(!is.na(area_sqkm), area_sqkm > 0, richness > 0) %>%
+      dplyr::mutate(
+        log_area     = log10(area_sqkm + 1),
+        log_richness = log10(richness  + 1)
+      )
     
     if (nrow(sar_data) > 2) {
       sar_model <- lm(log_richness ~ log_area, data = sar_data)
-      richness_dt[, log_area           := log10(area_sqkm + 1)]
-      richness_dt[, richness_expected  := 10^predict(sar_model,
-                    newdata = data.frame(log_area = log10(area_sqkm + 1)))]
-      richness_dt[, biodiv_surplus     := round(richness - richness_expected, 2)]
-      richness_dt[, biodiv_surplus_std := round(scale(richness - richness_expected)[,1], 3)]
-      richness_dt[, log_area           := NULL]
+      
+      richness_df <- richness_df %>%
+        dplyr::mutate(
+          log_area           = log10(area_sqkm + 1),
+          richness_expected  = 10^predict(sar_model, newdata = data.frame(log_area = log10(area_sqkm + 1))),
+          biodiv_surplus     = round(richness - richness_expected, 2),
+          biodiv_surplus_std = round(scale(richness - richness_expected)[, 1], 3)
+        ) %>%
+        dplyr::select(-log_area)
     } else {
-      richness_dt[, c("richness_expected",
-                      "biodiv_surplus",
-                      "biodiv_surplus_std") := NA_real_]
+      richness_df <- richness_df %>%
+        dplyr::mutate(
+          richness_expected  = NA_real_,
+          biodiv_surplus     = NA_real_,
+          biodiv_surplus_std = NA_real_
+        )
     }
     
     # ── Richness as % of country max ──────────────────────────────────────────
-    if ("pais" %in% names(richness_dt)) {
-      richness_dt[, richness_pct_country := round(
-        richness / max(richness, na.rm = TRUE) * 100, 1), by = pais]
+    if ("pais" %in% names(richness_df)) {
+      richness_df <- richness_df %>%
+        dplyr::group_by(pais) %>%
+        dplyr::mutate(
+          richness_pct_country = round(richness / max(richness, na.rm = TRUE) * 100, 1)
+        ) %>%
+        dplyr::ungroup()
     } else {
-      richness_dt[, richness_pct_country := NA_real_]
+      richness_df <- richness_df %>%
+        dplyr::mutate(richness_pct_country = NA_real_)
     }
     
-    # ── Full species x polygon table ──────────────────────────────────────────
-    # Only range attributes + poly_id + layer (no polygon shapefile columns)
-    rel_dt[, richness_in_polygon := data.table::uniqueN(sci_name), by = poly_id]
-    
-    richness_for_join <- data.table::copy(richness_dt)
-    data.table::setnames(richness_for_join, id_col, "poly_id")
-    
-    spp_pa_df <- merge(rel_dt, richness_for_join,
-                       by = "poly_id", suffixes = c("", "_agg"),
-                       all.x = TRUE, allow.cartesian = TRUE)
+    # ── Full species x polygon table with polygon attributes ──────────────────
+    spp_pa_df <- rel_df %>%
+      group_by(poly_id) %>%
+      mutate(richness_in_polygon = n_distinct(sci_name)) %>%
+      ungroup() %>%
+      left_join(
+        as.data.frame(lyr) %>% mutate(poly_id = as.data.frame(lyr)[[id_col]]),
+        by = "poly_id", relationship = "many-to-many"
+      ) %>%
+      # Join normalized richness metrics back in
+      dplyr::left_join(
+        richness_df |> dplyr::rename(poly_id = !!id_col),
+        by     = "poly_id",
+        suffix = c("", "_agg")
+      )
     
     # ── Spatial polygons with richness joined back ────────────────────────────
-    lyr_out       <- merge(lyr, as.data.frame(richness_dt), by = id_col, all.x = TRUE)
-    terra::values(lyr_out)$richness[is.na(terra::values(lyr_out)$richness)] <- 0
+    lyr_out       <- merge(lyr, richness_df, by = id_col, all.x = TRUE)
+    values(lyr_out)$richness[is.na(values(lyr_out)$richness)] <- 0
     lyr_out$layer <- layer_name
     
     # ── Ranges that intersect this layer ─────────────────────────────────────
     hit_range_idx <- unique(idx[, 1])
     aoi_ranges    <- ranges[hit_range_idx]
     
-    message("  ", layer_name, ": ", data.table::uniqueN(rel_dt$sci_name),
-            " species across ", data.table::uniqueN(rel_dt$poly_id), " polygons")
+    message("  ", layer_name, ": ", n_distinct(rel_df$sci_name),
+            " species across ", n_distinct(rel_df$poly_id), " polygons")
     
     list(
       richness   = lyr_out,
-      spp_pa_df  = as.data.frame(spp_pa_df),
+      spp_pa_df  = spp_pa_df,
       aoi_ranges = aoi_ranges
     )
   })
@@ -154,25 +181,26 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
   names(results) <- names(layers)
   
   # ── Combined long table across all layers ─────────────────────────────────
-  all_spp_pa <- data.table::rbindlist(
-    lapply(results, `[[`, "spp_pa_df"), fill = TRUE)
+  all_spp_pa <- bind_rows(lapply(results, `[[`, "spp_pa_df"))
   
   # ── Summary ───────────────────────────────────────────────────────────────
-  summary_tbl <- all_spp_pa[, .(
-    n_polygons = data.table::uniqueN(poly_id),
-    n_species  = data.table::uniqueN(sci_name)
-  ), by = layer]
+  summary_tbl <- all_spp_pa %>%
+    group_by(layer) %>%
+    summarise(
+      n_polygons = n_distinct(poly_id),
+      n_species  = n_distinct(sci_name),
+      .groups    = "drop"
+    )
   
   message("\n── Summary ──────────────────────────────")
   print(summary_tbl)
   
   return(list(
     by_layer   = results,
-    all_spp_pa = as.data.frame(all_spp_pa),
-    summary    = as.data.frame(summary_tbl)
+    all_spp_pa = all_spp_pa,
+    summary    = summary_tbl
   ))
 }
-
 
 #______________________________________________________________________________
 # USAGE
@@ -184,7 +212,7 @@ require(stringr)
 AOI1 <- vect("Data/CountryBoundaries/MCEPB.gpkg")                                    # Area of Interest (any polygon where richness needs to be estimated)                                    
 AOI1 <- buffer(AOI1, width = 1000)                                                    # Buffer if required
 AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
-AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas.shp")
 AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
 AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
 
@@ -238,7 +266,7 @@ mr<-out$by_layer$mosaic$aoi_ranges       # ranges touching any mosaic
 full<-out$all_spp_pa                       # all layers combined in one long table
 
 full<-full%>% 
-  select(-id, -sisid, -source, -compiler, -data_sens, -sens_comm,
+    select(-id, -sisid, -source, -compiler, -data_sens, -sens_comm,
          -dist_comm, -tax_comm, -generalisd, -citation, -yrcompiled,
          -yrmodified, -version)
 
@@ -276,10 +304,9 @@ master_bird_ranges <- master_bird_ranges |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
   mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
 
-fwrite(
+readr::write_csv(
   master_bird_ranges,
-  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv",
-  bom = TRUE
+  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv"
 )
 
 matrix_df <- master_bird_ranges %>%  
