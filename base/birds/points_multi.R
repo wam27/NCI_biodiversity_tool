@@ -1,23 +1,23 @@
 POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
   
-  # ── Slim points table ONCE — only what's needed downstream ───────────────
   message("Preparing points data...")
-  all_pt_cols <- names(as.data.frame(points, geom = NULL))
-  keep_cols   <- intersect(
-    unique(c("scientific_name", "sci_name", extra_cols)),
-    all_pt_cols
-  )
-  
   points_df <- data.table::as.data.table(as.data.frame(points, geom = NULL))
   points_df[, point_idx := .I]
-  keep_cols <- intersect(unique(c("point_idx", keep_cols)), names(points_df))
+  
+  # ── Slim to only what's needed downstream ────────────────────────────────
+  # scientific_name: richness; sci_name: join key for dashboard; 
+  # extra_cols: any user-requested passthrough columns
+  keep_cols <- intersect(
+    unique(c("point_idx", "scientific_name", "sci_name", extra_cols)),
+    names(points_df)
+  )
   points_df <- points_df[, .SD, .SDcols = keep_cols]
   
   results <- lapply(names(layers), function(layer_name) {
     
     message("Processing layer: ", layer_name)
     lyr    <- layers[[layer_name]]
-    lyr_df <- as.data.frame(lyr)          # cached ONCE, reused everywhere
+    lyr_df <- as.data.frame(lyr)
     
     id_col <- if (!is.null(id_fields[[layer_name]]) &&
                   id_fields[[layer_name]] %in% names(lyr_df))
@@ -58,9 +58,9 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
       return(list(richness = NULL, spp_pa_df = NULL))
     }
     
-    # ── Long table: point attrs + poly_id + pais ──────────────────────────────
-    extr  <- extr[!is.na(extr[[id_col]]),
-                  .(point_idx, poly_id = .SD[[id_col]]), .SDcols = id_col]
+    # ── Long table: ALL point cols + poly_id + pais ───────────────────────────
+    extr   <- extr[!is.na(extr[[id_col]]),
+                   .(point_idx, poly_id = .SD[[id_col]]), .SDcols = id_col]
     rel_dt <- merge(extr, points_df, by = "point_idx", all.x = TRUE)
     rel_dt <- merge(rel_dt, lyr_slim, by.x = "poly_id", by.y = id_col, all.x = TRUE)
     rel_dt[, point_idx := NULL]
@@ -87,10 +87,10 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
     if (nrow(sar_data) > 2) {
       sar_data[, log_area     := log10(area_sqkm + 1)]
       sar_data[, log_richness := log10(richness  + 1)]
-      sar_model   <- lm(log_richness ~ log_area, data = sar_data)
-      log_area_v  <- log10(richness_dt$area_sqkm + 1)
-      expected_v  <- 10^predict(sar_model, newdata = data.frame(log_area = log_area_v))
-      surplus_v   <- richness_dt$richness - expected_v
+      sar_model  <- lm(log_richness ~ log_area, data = sar_data)
+      log_area_v <- log10(richness_dt$area_sqkm + 1)
+      expected_v <- 10^predict(sar_model, newdata = data.frame(log_area = log_area_v))
+      surplus_v  <- richness_dt$richness - expected_v
       richness_dt[, richness_expected  := expected_v]
       richness_dt[, biodiv_surplus     := round(surplus_v, 2)]
       richness_dt[, biodiv_surplus_std := round(
@@ -108,7 +108,7 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
       richness_dt[, richness_pct_country := NA_real_]
     }
     
-    # ── spp_pa_df — thin, pais from rel_dt, metrics from richness_lookup ──────
+    # ── spp_pa_df — all point cols + pais (from rel_dt) + richness metrics ────
     richness_lookup <- unique(richness_dt[, .(
       poly_id, richness, spp_list,
       richness_per_km2, richness_per_100ha,
@@ -116,7 +116,7 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
       biodiv_surplus_std, richness_pct_country
     )], by = "poly_id")
     
-    spp_pa_df <- rel_dt[, layer := layer_name]               # pais already here
+    spp_pa_df <- rel_dt[, layer := layer_name]
     spp_pa_df[, richness_in_polygon := data.table::uniqueN(scientific_name), by = poly_id]
     spp_pa_df <- merge(spp_pa_df, richness_lookup, by = "poly_id", all.x = TRUE)
     

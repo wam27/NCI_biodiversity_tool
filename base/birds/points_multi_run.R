@@ -12,105 +12,10 @@ setwd("D:/Projects2026/NCI_2026/")
 source("Scripts/Git/NCI_biodiversity_tool/base//birds/points_multi.R")
 
 AOI1 <- vect("Data/CountryBoundaries/MCEPB.gpkg")                                    # Area of Interest (any polygon where richness needs to be estimated)                                    
-AOI1 <- buffer(AOI1, width = 1000)                                                    # Buffer if required
-AOI1$pais <- AOI1$COUNTRY
-
 AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
-AOI2$pais <- AOI2$`País`
-
-AOI3_layers <- vector_layers("Data/Protected_Areas/Programas/Programas.gpkg")
-layer_list <- lapply(AOI3_layers, function(lyr) {
-  vect("Data/Protected_Areas/Programas/Programas.gpkg", layer = lyr)
-})
-
-AOI3 <- do.call(rbind, layer_list)
-
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
 AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
-AOI4$pais <- AOI4$Pais
-
-iso_lookup <- c(
-  COL = "Colombia", ECU = "Ecuador", PER = "Peru",
-  BOL = "Bolivia",  MEX = "Mexico")
 AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
-unique(AOI5$ISO3)   # run this first to see what codes you actually have
-AOI5$pais <- iso_lookup[AOI5$ISO3]
-
-# ── Align CRS first ───────────────────────────────────────────────────────────
-if (!terra::same.crs(AOI3, AOI1)) AOI1 <- terra::project(AOI1, terra::crs(AOI3))
-
-# ── Spatial join: for each AOI3 polygon, find which AOI1 country it overlaps most ──
-# relate() gives us the intersection matrix
-rel <- terra::relate(AOI3, AOI1, relation = "intersects")
-idx <- which(rel, arr.ind = TRUE)  # [,1] = AOI3 row, [,2] = AOI1 row
-
-if (nrow(idx) > 0) {
-  # If an AOI3 polygon touches multiple countries, pick the one with largest overlap
-  overlap_df <- data.frame(
-    aoi3_idx = idx[, 1],
-    aoi1_idx = idx[, 2]
-  )
-  
-  # Compute actual intersection area to pick dominant country
-  overlap_df$area <- sapply(seq_len(nrow(idx)), function(i) {
-    inter <- terra::intersect(AOI3[idx[i, 1]], AOI1[idx[i, 2]])
-    if (is.null(inter) || nrow(inter) == 0) return(0)
-    sum(terra::expanse(inter, unit = "km"))
-  })
-  
-  # For each AOI3 polygon, keep the country with the largest overlap
-  best_match <- overlap_df %>%
-    dplyr::group_by(aoi3_idx) %>%
-    dplyr::slice_max(area, n = 1, with_ties = FALSE) %>%
-    dplyr::ungroup()
-  
-  # Pull country name from AOI1
-  AOI3$pais <- NA_character_
-  AOI3$pais[best_match$aoi3_idx] <- AOI1$COUNTRY[best_match$aoi1_idx]
-} else {
-  warning("No intersections found between AOI3 and AOI1 — check CRS and extents")
-}
-
-
-normalize_pais <- function(x) {
-  dplyr::case_when(
-    # Colombia
-    x %in% c("Colombia", "COLOMBIA", "Col", "COL") ~ "Colombia",
-    # Ecuador
-    x %in% c("Ecuador", "ECUADOR", "Ec", "ECU") ~ "Ecuador",
-    # Peru
-    x %in% c("Peru", "Perú", "PERU", "PERÚ", "PER") ~ "Peru",
-    # Bolivia
-    x %in% c("Bolivia", "BOLIVIA", "BOL") ~ "Bolivia",
-    # Venezuela
-    x %in% c("Venezuela", "VENEZUELA", "VEN") ~ "Venezuela",
-    # Brazil
-    x %in% c("Brazil", "Brasil", "BRAZIL", "BRASIL", "BRA") ~ "Brazil",
-    # fallback — keeps value but flags it so you know to add a rule
-    TRUE ~ x
-  )
-}
-
-AOI1$pais <- normalize_pais(AOI1$pais)
-AOI2$pais <- normalize_pais(AOI2$pais)
-AOI3$pais <- normalize_pais(AOI3$pais)
-AOI4$pais <- normalize_pais(AOI4$pais)
-AOI5$pais <- normalize_pais(AOI5$pais)
-
-
-
-
-add_area <- function(sv, crs = "EPSG:6933") {
-  areas <- expanse(project(sv, crs), unit = "m")
-  sv$area_sqkm <- round(areas / 1e6, 2)
-  sv$area_ha   <- round(areas / 1e4, 1)
-  sv
-}
-
-AOI1    <- add_area(AOI1)
-AOI2           <- add_area(AOI2)
-AOI3      <- add_area(AOI3)
-AOI4  <- add_area(AOI4)
-AOI5     <- add_area(AOI5)
 
 
 
@@ -168,17 +73,22 @@ results <- POINTS_MULTI(
 )
 
 
+full_occ<-results$all_spp_pa
+
+occ_clean2<-occ_clean%>%
+  distinct(scientific_name, .keep_all = TRUE)
+
+full_occ2<-full_occ%>%
+  left_join(occ_clean2, by= 'scientific_name')
 
 
 
-
-full_occ<-results$all_spp_pa   
 full_occ <- full_occ |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
   mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
 
 fwrite(
-  full_occ,
+  full_occ2,
   "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI.csv",
   bom = TRUE
 )
