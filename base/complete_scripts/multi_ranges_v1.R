@@ -308,6 +308,7 @@ AOI2           <- add_area(AOI2)
 AOI3      <- add_area(AOI3)
 AOI4  <- add_area(AOI4)
 AOI5     <- add_area(AOI5)
+AOI6     <- add_area(AOI6)
 
 
 

@@ -16,7 +16,7 @@ AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
 AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
 AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
 AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
-
+AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
 
 
 occ_mcepb_full<-fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.csv")
@@ -60,14 +60,16 @@ results <- POINTS_MULTI(
     pa          = AOI2,
     programs    = AOI3,
     potenciales = AOI4,
-    wdpa= AOI5
+    wdpa        = AOI5,
+    kba         = AOI6 
   ),
   id_fields = list(
     country     = "COUNTRY",     # column in countries_sv that identifies each polygon
     pa          = "Nombre_1",
     programs      = "Nombre",
     potenciales = "Nombre",
-    wdpa        = "NAME"
+    wdpa        = "NAME",
+    kba         = "NatName" 
   ),
   extra_cols = NULL
 )

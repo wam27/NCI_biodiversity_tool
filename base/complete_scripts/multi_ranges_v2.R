@@ -177,25 +177,27 @@ require(stringr)
 
 
 AOI1 <- vect("Data/CountryBoundaries/MCEPB.gpkg")                                    # Area of Interest (any polygon where richness needs to be estimated)                                    
-AOI1 <- buffer(AOI1, width = 1000)                                                    # Buffer if required
+#AOI1 <- buffer(AOI1, width = 1000)                                                    # Buffer if required
 AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
 AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
 AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
 AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
-
-
-add_area <- function(sv, crs = "EPSG:6933") {
-  areas <- expanse(project(sv, crs), unit = "m")
-  sv$area_sqkm <- round(areas / 1e6, 2)
-  sv$area_ha   <- round(areas / 1e4, 1)
-  sv
-}
-
-AOI1    <- add_area(AOI1)
-AOI2           <- add_area(AOI2)
-AOI3      <- add_area(AOI3)
-AOI4  <- add_area(AOI4)
-AOI5     <- add_area(AOI5)
+AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
+# AOI6$pais<-AOI6$Country
+# 
+# 
+# add_area <- function(sv, crs = "EPSG:6933") {
+#   areas <- expanse(project(sv, crs), unit = "m")
+#   sv$area_sqkm <- round(areas / 1e6, 2)
+#   sv$area_ha   <- round(areas / 1e4, 1)
+#   sv
+# }
+# 
+# AOI1    <- add_area(AOI1)
+# AOI2           <- add_area(AOI2)
+#AOI3      <- add_area(AOI3)
+# AOI4  <- add_area(AOI4)
+# AOI6     <- add_area(AOI6)
 
 
 
@@ -208,7 +210,8 @@ layers <- list(
   pa          = AOI2,
   programs    = AOI3,
   potenciales = AOI4,
-  wdpa        = AOI5
+  wdpa        = AOI5,
+  kba         = AOI6       
   
 )
 
@@ -217,7 +220,8 @@ id_fields <- list(
   pa          = "Nombre_1",
   programs      = "Nombre",
   potenciales = "Nombre",
-  wdpa        = "NAME"
+  wdpa        = "NAME",
+  kba         = "NatName"
 )
 
 out <- RANGES_MULTI(ranges    = ranges,
