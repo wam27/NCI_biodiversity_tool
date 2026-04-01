@@ -75,6 +75,8 @@ results <- POINTS_MULTI(
 )
 
 
+
+
 full_occ<-results$all_spp_pa
 
 occ_clean2<-occ_clean%>%
