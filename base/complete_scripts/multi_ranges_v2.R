@@ -183,9 +183,9 @@ AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
 AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
 AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
 AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
-# AOI6$pais<-AOI6$Country
-# 
-# 
+#AOI6$pais<-AOI6$Country
+
+
 # add_area <- function(sv, crs = "EPSG:6933") {
 #   areas <- expanse(project(sv, crs), unit = "m")
 #   sv$area_sqkm <- round(areas / 1e6, 2)
@@ -195,7 +195,7 @@ AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.s
 # 
 # AOI1    <- add_area(AOI1)
 # AOI2           <- add_area(AOI2)
-#AOI3      <- add_area(AOI3)
+# AOI3      <- add_area(AOI3)
 # AOI4  <- add_area(AOI4)
 # AOI6     <- add_area(AOI6)
 

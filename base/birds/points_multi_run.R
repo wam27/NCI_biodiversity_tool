@@ -7,7 +7,7 @@ library(dplyr)
 #-------------------------
 # SET WORKING DIRECTORY
 #-------------------------
-setwd("D:/Projects2026/NCI_2026/")
+setwd("Z:/NCI_2026")
 
 source("Scripts/Git/NCI_biodiversity_tool/base//birds/points_multi.R")
 
