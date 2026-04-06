@@ -32,6 +32,8 @@ master_slim <- data.table::fread(
   select = needed_cols
 )
 
+
+
 cat("Rows:", nrow(master_slim), "\n")
 cat("Columns:", ncol(master_slim), "\n")
 cat("Memory used:", format(object.size(master_slim), units="MB"), "\n")

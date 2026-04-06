@@ -218,16 +218,16 @@ AOI6$pais <- normalize_pais(AOI6$pais)
 
 
 
-# add_area <- function(sv, crs = "EPSG:6933") {
-#   areas <- expanse(project(sv, crs), unit = "m")
-#   sv$area_sqkm <- round(areas / 1e6, 2)
-#   sv$area_ha   <- round(areas / 1e4, 1)
-#   sv
-# }
-# 
+add_area <- function(sv, crs = "EPSG:6933") {
+  areas <- expanse(project(sv, crs), unit = "m")
+  sv$area_sqkm <- round(areas / 1e6, 2)
+  sv$area_ha   <- round(areas / 1e4, 1)
+  sv
+}
+
 # AOI1    <- add_area(AOI1)
 # AOI2           <- add_area(AOI2)
-# AOI3      <- add_area(AOI3)
+AOI3      <- add_area(AOI3)
 # AOI4  <- add_area(AOI4)
 # AOI5     <- add_area(AOI5)
 
