@@ -29,8 +29,14 @@ saveRDS(countries_sf, "Data/RDS/countries_sf.rds")
 cat("    Done:", format(file.size("Data/RDS/countries_sf.rds"), big.mark=","), "bytes\n")
 
 cat("2/7 protected areas...\n")
-pa_sf <- load_layer("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp") |>
-  mutate(nombre_1 = normalize_names(nombre_1), pais = normalize_names(pais))
+pa_sf <- pa_sf[!st_is_empty(pa_sf), ] |>
+  st_transform(3857) |>
+  st_simplify(dTolerance = 50) |>   # ← adjust after checking numbers
+  st_transform(4326) |>
+  mutate(
+    nombre_1 = normalize_names(nombre_1),
+    pais     = normalize_names(pais)
+  )
 saveRDS(pa_sf, "Data/RDS/pa_sf.rds")
 cat("    Done:", format(file.size("Data/RDS/pa_sf.rds"), big.mark=","), "bytes\n")
 
