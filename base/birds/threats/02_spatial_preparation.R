@@ -42,7 +42,7 @@ BUFFER_DISTANCES <- c(5000, 10000, 25000)  # 5 km, 10 km, 25 km
 
 # Equal-area projection for South America (used for buffering)
 # Albers Equal Area centered on NCI's operating region
-EA_CRS <- "+proj=aea +lat_1=-5 +lat_2=5 +lon_0=-75 +datum=WGS84"
+EA_CRS <- "+proj=aea +lat_1=-4 +lat_2=6 +lat_0=1 +lon_0=-75 +datum=WGS84"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. LOAD SPATIAL DATA
@@ -177,7 +177,7 @@ for (dist_m in BUFFER_DISTANCES) {
 cat("\nComputing area statistics...\n")
 
 inside_areas <- priority_proj |>
-  mutate(inside_area_km2 = as.numeric(st_area(geometry)) / 1e6) |>
+  mutate(inside_area_km2 = as.numeric(st_area(geom)) / 1e6) |>
   st_drop_geometry() |>
   select(poly_id, pais, tier, inside_area_km2)
 
@@ -253,4 +253,4 @@ cat("  4. Run 04_threat_analysis.R to compute protection effectiveness\n\n")
 
 # Print spatial summary
 cat("Area summary (km²):\n")
-print(spatial_summary, n = Inf)
+View(spatial_summary)

@@ -17,6 +17,8 @@
 # Date:     April 2026
 # ============================================================================
 
+setwd("//NASWIL/home/NCI_2026")
+
 library(tidyverse)
 library(sf)
 library(readxl)
@@ -28,8 +30,8 @@ library(janitor)
 
 # Paths — CHANGE THESE to match your directory structure
 PA_SHAPEFILE   <- "Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp"
-PA_OCC_XLSX    <- "Data/NCI_species_pa_occ.xlsx"      # occurrence data (primary)
-PA_RANGE_XLSX  <- "Data/NCI_species_pa_ranges.xlsx"    # range data (supplementary)
+PA_OCC_XLSX    <- "NCI_species_pa_occ.xlsx"      # occurrence data (primary)
+PA_RANGE_XLSX  <- "NCI_species_pa_ranges.xlsx"    # range data (supplementary)
 OUTPUT_DIR     <- "Data/Threat_Analysis"
 
 # Create output directory if it doesn't exist
@@ -84,13 +86,13 @@ pa_sf <- pa_sf |>
     pais     = stringi::stri_trans_general(trimws(.data[[COUNTRY_COL]]), "Latin-ASCII")
   )
 
-# Compute area in hectares using an equal-area projection
-pa_sf_proj <- pa_sf |> st_transform("+proj=aea +lat_1=-5 +lat_2=5 +lon_0=-75")
-pa_sf$area_ha  <- as.numeric(st_area(pa_sf_proj)) / 10000
-pa_sf$area_km2 <- pa_sf$area_ha / 100
-
-cat(sprintf("  → %d polygons loaded, total area: %.0f km²\n",
-            nrow(pa_sf), sum(pa_sf$area_km2, na.rm = TRUE)))
+# # Compute area in hectares using an equal-area projection
+# pa_sf_proj <- pa_sf |> st_transform(9377)
+# pa_sf$area_ha  <- as.numeric(st_area(pa_sf_proj)) / 10000
+# pa_sf$area_km2 <- pa_sf$area_ha / 100
+# 
+# cat(sprintf("  → %d polygons loaded, total area: %.0f km²\n",
+#             nrow(pa_sf), sum(pa_sf$area_km2, na.rm = TRUE)))
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. COMPUTE THREAT SCORE FROM OCCURRENCE DATA
@@ -117,7 +119,7 @@ cat("Building prioritization table...\n")
 # Get area info from spatial data
 area_info <- pa_sf |>
   st_drop_geometry() |>
-  select(poly_id, pais, area_ha, area_km2) |>
+  select(poly_id, pais, area_ha, area_sqkm) |>
   distinct(poly_id, .keep_all = TRUE)
 
 # Build the main table from OCCURRENCE data (primary)
@@ -143,7 +145,7 @@ priority <- pa_occ |>
     # Compute derived metrics
     approx_threat_score = compute_approx_threat_score(n_threatened_occ),
     pct_threatened_occ  = round(n_threatened_occ / pmax(n_species_occ, 1) * 100, 1),
-    log_density_occ     = round(log(1 + n_species_occ / pmax(area_km2, 0.01)), 2),
+    log_density_occ     = round(log(1 + n_species_occ / pmax(area_sqkm, 0.01)), 2),
 
     # Filter: exclude very small areas where pixel analysis would be unreliable
     meets_size_threshold = area_ha >= MIN_AREA_HA
@@ -179,7 +181,7 @@ priority <- priority |>
     s_endemic    = scale_01(n_endemic_occ),
     s_pct_thr    = scale_01(pct_threatened_occ),
     # Inverse of area: smaller areas get higher vulnerability score
-    s_vulnerability = scale_01(1 / pmax(area_km2, 0.1)),
+    s_vulnerability = scale_01(1 / pmax(area_sqkm, 0.1)),
 
     # Composite score — weights reflect conservation priority logic
     # Threatened species matter most (0.35)
@@ -224,7 +226,7 @@ cat(sprintf("TIER 1 — HIGHEST PRIORITY (%d areas):\n", nrow(tier1)))
 cat("─────────────────────────────────────────────────────────────────\n")
 tier1 |>
   select(poly_id, pais, n_species_occ, n_threatened_occ, n_endemic_occ,
-         pct_threatened_occ, area_km2, composite_score) |>
+         pct_threatened_occ, area_sqkm, composite_score) |>
   print(n = N_TIER1)
 
 cat("\n")
@@ -233,7 +235,7 @@ cat(sprintf("TIER 2 — HIGH PRIORITY (%d areas):\n", nrow(tier2)))
 cat("─────────────────────────────────────────────────────────────────\n")
 tier2 |>
   select(poly_id, pais, n_species_occ, n_threatened_occ, n_endemic_occ,
-         pct_threatened_occ, area_km2, composite_score) |>
+         pct_threatened_occ, area_sqkm, composite_score) |>
   print(n = N_TIER2)
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -243,7 +245,7 @@ tier2 |>
 # CSV for reference
 output_csv <- file.path(OUTPUT_DIR, "priority_areas.csv")
 priority |>
-  select(tier, poly_id, pais, area_ha, area_km2,
+  select(tier, poly_id, pais, area_ha, area_sqkm,
          n_species_occ, n_threatened_occ, n_endemic_occ,
          pct_threatened_occ, approx_threat_score,
          n_species_range, n_threatened_range, n_endemic_range,
