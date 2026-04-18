@@ -53,6 +53,8 @@ pa_occ <- read_excel(PA_OCC_XLSX) |>
   filter(layer == "pa") |>
   mutate(poly_id = trimws(poly_id))
 
+
+
 cat(sprintf("  → %d conservation areas with occurrence data\n", nrow(pa_occ)))
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -75,6 +77,8 @@ pa_sf <- st_read(PA_SHAPEFILE, quiet = TRUE) |>
   clean_names() |>
   st_zm(drop = TRUE) |>
   st_make_valid()
+
+pa_sf2$ca_id          <- seq_len(nrow(pa_sf))
 
 # Normalize name column — adjust 'nombre_1' if your column is named differently
 NAME_COL <- "nombre_1"  # <-- CHANGE if your shapefile uses a different column

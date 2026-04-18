@@ -19,10 +19,19 @@ AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
 AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
 
 
+AOI1$ca_id   <- seq_len(nrow(AOI1))
+AOI2$ca_id   <- seq_len(nrow(AOI2))
+AOI3$ca_id   <- seq_len(nrow(AOI3))
+AOI4$ca_id   <- seq_len(nrow(AOI4))
+AOI5$ca_id   <- seq_len(nrow(AOI5))
+AOI6$ca_id   <- seq_len(nrow(AOI6))
+
+
 occ_mcepb_full<-fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.csv")
 occ_mcepb_full<-occ_mcepb_full%>%
   select(-family)%>%
   mutate(range_area_km2=NA_real_)
+
 
 
 # ── Preprocess occ_mcepb_full before converting to SpatVector ────────────────
@@ -64,12 +73,12 @@ results <- POINTS_MULTI(
     kba         = AOI6 
   ),
   id_fields = list(
-    country     = "COUNTRY",     # column in countries_sv that identifies each polygon
-    pa          = "Nombre_1",
-    programs      = "Nombre",
-    potenciales = "Nombre",
-    wdpa        = "NAME",
-    kba         = "NatName" 
+    country     = "ca_id",     # column in countries_sv that identifies each polygon
+    pa          = "ca_id",
+    programs      = "ca_id",
+    potenciales = "ca_id",
+    wdpa        = "ca_id",
+    kba         = "ca_id" 
   ),
   extra_cols = NULL
 )
@@ -87,9 +96,9 @@ full_occ2<-full_occ%>%
 
 
 
-full_occ <- full_occ |>
-  mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
-  mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
+# full_occ <- full_occ |>
+#   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; ")))) |>
+#   mutate(across(where(is.character), ~ str_replace_all(.x, "\n|\r", " "))) # remove any newlines
 
 fwrite(
   full_occ2,

@@ -31,10 +31,22 @@ POINTS_MULTI <- function(points, layers, id_fields = NULL, extra_cols = NULL) {
     if (!terra::same.crs(points, lyr)) lyr <- terra::project(lyr, terra::crs(points))
     
     # ── Slim polygon table — id + area + pais only, deduplicated ─────────────
-    area_cols <- intersect(c(id_col, "area_sqkm", "area_ha", "pais", "country"),
+    # Include the name column alongside area and country
+    name_candidates <- c("Nombre_1", "Nombre", "nombre_1", "nombre",
+                         "NAME", "name", "NatName", "nat_name",
+                         "COUNTRY", "country")
+    name_col <- intersect(name_candidates, names(lyr_df))
+    name_col <- if (length(name_col) > 0) name_col[1] else NULL
+    
+    area_cols <- intersect(c(id_col, name_col, "area_sqkm", "area_ha", "pais", "country"),
                            names(lyr_df))
     lyr_slim  <- data.table::as.data.table(lyr_df[, area_cols, drop = FALSE])
     lyr_slim  <- unique(lyr_slim, by = id_col)
+    
+    # Standardize the polygon name column
+    if (!is.null(name_col) && name_col %in% names(lyr_slim) && name_col != "poly_name") {
+      data.table::setnames(lyr_slim, name_col, "poly_name", skip_absent = TRUE)
+    }
     
     # Normalize country → pais (case-insensitive, handles COUNTRY/Pais/País)
     col_lower <- tolower(names(lyr_slim))

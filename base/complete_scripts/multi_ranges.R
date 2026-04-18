@@ -68,10 +68,22 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
       rename(!!id_col := poly_id)
     
     # ── Slim polygon table — id + area + pais only, deduplicated ─────────────
-    area_cols <- intersect(c(id_col, "area_sqkm", "area_ha", "pais", "country"),
+    name_candidates <- c("Nombre_1", "Nombre", "nombre_1", "nombre",
+                         "NAME", "name", "NatName", "nat_name",
+                         "COUNTRY", "country")
+    name_col <- intersect(name_candidates, names(lyr_df))
+    name_col <- if (length(name_col) > 0) name_col[1] else NULL
+    
+    area_cols <- intersect(c(id_col, name_col, "area_sqkm", "area_ha", "pais", "country"),
                            names(lyr_df))
+    
     lyr_slim  <- lyr_df[, area_cols, drop = FALSE] |>
       dplyr::distinct(across(all_of(id_col)), .keep_all = TRUE)
+    
+    # Standardize the polygon name column
+    if (!is.null(name_col) && name_col %in% names(lyr_slim) && name_col != "poly_name") {
+      data.table::setnames(lyr_slim, name_col, "poly_name", skip_absent = TRUE)
+    }
     
     # Normalize country column → pais
     col_lower <- tolower(names(lyr_slim))
@@ -132,13 +144,17 @@ RANGES_MULTI <- function(ranges, spp_name, layers, id_fields = NULL) {
     }
     
     # ── spp_pa_df — thin, no many-to-many ────────────────────────────────────
+    # Build list of columns to keep — include poly_name if it exists
+    lookup_cols <- c("poly_id", "pais", "poly_name", "richness", "spp_list",
+                     "richness_per_km2", "richness_per_100ha",
+                     "richness_expected", "biodiv_surplus",
+                     "biodiv_surplus_std", "richness_pct_country")
+    lookup_cols <- intersect(lookup_cols, names(richness_df |> rename(poly_id = !!id_col)))
+    
     richness_lookup <- richness_df |>
       rename(poly_id = !!id_col) |>
       dplyr::distinct(poly_id, .keep_all = TRUE) |>
-      dplyr::select(poly_id, pais, richness, spp_list,
-                    richness_per_km2, richness_per_100ha,
-                    richness_expected, biodiv_surplus,
-                    biodiv_surplus_std, richness_pct_country)
+      dplyr::select(all_of(lookup_cols))
     
     spp_pa_df <- rel_df |>
       group_by(poly_id) |>
@@ -248,12 +264,12 @@ layers <- list(
 )
 
 id_fields <- list(
-  country     = "COUNTRY",     # column in countries_sv that identifies each polygon
-  pa          = "Nombre_1",
-  programs      = "Nombre",
-  potenciales = "Nombre",
-  wdpa        = "NAME",
-  kba         = "NatName"
+  country     = "ca_id",     # column in countries_sv that identifies each polygon
+  pa          = "ca_id",
+  programs      = "ca_id",
+  potenciales = "ca_id",
+  wdpa        = "ca_id",
+  kba         = "ca_id"
 )
 
 out <- RANGES_MULTI(ranges    = ranges,

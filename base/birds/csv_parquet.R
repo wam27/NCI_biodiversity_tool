@@ -8,6 +8,7 @@ needed_cols <- c(
   "origin", 
   "seasonal",
   "poly_id",
+  "poly_name",
   "layer",
   "pais",
   "richness_per_km2",
@@ -31,6 +32,8 @@ master_slim <- data.table::fread(
   "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473.csv",
   select = needed_cols
 )
+
+
 
 
 
@@ -65,6 +68,7 @@ cat("Converting occurrence file...\n")
 
 occ_cols <- c(
   "poly_id",
+  "poly_name",
   "scientific_name",
   "pais",
   "layer",
