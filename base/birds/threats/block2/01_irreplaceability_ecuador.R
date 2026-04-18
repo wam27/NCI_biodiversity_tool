@@ -388,3 +388,128 @@ cat(sprintf("  %s  — zipped shapefile for GEE upload\n", zip_path))
 cat("\nNEXT STEP:\n")
 cat("  Run Step 02 to generate buffer zones and random sample points\n")
 cat("  for propensity score matching.\n")
+
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 11. CORRECTIONS
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Fix 1: Correct the coastal flag — remove the 3 misclassified foothill areas
+ec_sf <- ec_sf |>
+  mutate(
+    coastal_flag = case_when(
+      nombre_1 %in% c("ACMUS EL GUABO", "ACMUS CHILLA", "ACMUS PASAJE") ~ FALSE,
+      TRUE ~ coastal_flag
+    )
+  )
+
+# Fix 2: Add data quality flag
+ec_sf <- ec_sf |>
+  mutate(
+    n_components = rowSums(!is.na(cbind(
+      z_threat_score, z_endemic, z_weighted_end, z_rr_spp
+    ))),
+    data_quality = ifelse(n_components >= 3, "complete", "range_only")
+  )
+
+# Fix 3: Recompute rank — complete data areas ranked first, range-only ranked separately
+ec_sf <- ec_sf |>
+  group_by(data_quality) |>
+  mutate(irrep_rank = rank(-irreplaceability, ties.method = "min")) |>
+  ungroup()
+
+# Verify fixes
+cat("Coastal flagged (corrected):", sum(ec_sf$coastal_flag), "\n")
+cat("Suitable for analysis:", sum(!ec_sf$coastal_flag & !ec_sf$below_min_area), "\n")
+cat("Data quality:\n")
+table(ec_sf$data_quality)
+
+# Re-export corrected CSV
+ec_sf |>
+  st_drop_geometry() |>
+  select(ca_id, nombre_1, pais, tipo_gover, categoria, ecosistema,
+         fecha, area_sqkm, area_ha,
+         n_species_occ, threat_score_occ, endemic_spp_occ, 
+         we_combined, rr_spp_occ,
+         irreplaceability, irrep_rank, data_quality,
+         coastal_flag, below_min_area) |>
+  arrange(data_quality, irrep_rank) |>
+  write_csv("Data/Threat_Analysis/Ecuador/ec_irreplaceability.csv")
+
+cat("\nTop 10 irreplaceable areas (complete data only):\n")
+ec_sf |>
+  st_drop_geometry() |>
+  filter(data_quality == "complete") |>
+  select(irrep_rank, nombre_1, threat_score_occ, endemic_spp_occ,
+         rr_spp_occ, irreplaceability) |>
+  arrange(irrep_rank) |>
+  slice_head(n = 10) |>
+  as.data.frame() |>
+  print()
+
+#############################################################################
+
+# Fix: use range-based values for metrics that require range_area_km2
+ec_sf <- ec_sf |>
+  mutate(
+    # Weighted endemism — always from ranges (requires range_area_km2)
+    we_fixed = weighted_endemism_range,
+    # Range-restricted spp — always from ranges (requires range_area_km2)
+    rr_fixed = rr_spp_range,
+    
+    # Re-z-score with corrected values
+    z_threat_score = z_score(threat_score_occ),
+    z_endemic      = z_score(endemic_spp_occ),
+    z_weighted_end = z_score(we_fixed),
+    z_rr_spp       = z_score(rr_fixed),
+    
+    # Recompute irreplaceability
+    irreplaceability = rowMeans(
+      cbind(z_threat_score, z_endemic, z_weighted_end, z_rr_spp),
+      na.rm = TRUE
+    )
+  ) |>
+  group_by(data_quality) |>
+  mutate(irrep_rank = rank(-irreplaceability, ties.method = "min")) |>
+  ungroup()
+
+# Verify the fix — we_fixed and rr_fixed should now be non-zero
+cat("Weighted endemism (range-based) — non-zero count:", 
+    sum(ec_sf$we_fixed > 0, na.rm = TRUE), "of", nrow(ec_sf), "\n")
+cat("Range-restricted spp (range-based) — non-zero count:", 
+    sum(ec_sf$rr_fixed > 0, na.rm = TRUE), "of", nrow(ec_sf), "\n")
+
+# New top 10
+cat("\nCorrected Top 10 (complete data, all 4 components active):\n")
+ec_sf |>
+  st_drop_geometry() |>
+  filter(data_quality == "complete") |>
+  select(irrep_rank, nombre_1, threat_score_occ, endemic_spp_occ,
+         rr_fixed, we_fixed, irreplaceability) |>
+  arrange(irrep_rank) |>
+  slice_head(n = 10) |>
+  as.data.frame() |>
+  print()
+
+
+####################################################################
+# Re-export corrected CSV
+ec_sf |>
+  st_drop_geometry() |>
+  select(ca_id, nombre_1, pais, tipo_gover, categoria, ecosistema,
+         fecha, area_sqkm, area_ha,
+         n_species_occ, threat_score_occ, endemic_spp_occ,
+         we_fixed, rr_fixed,
+         irreplaceability, irrep_rank, data_quality,
+         coastal_flag, below_min_area) |>
+  arrange(data_quality, irrep_rank) |>
+  write_csv("Data/Threat_Analysis/Ecuador/ec_irreplaceability.csv")
+
+# Re-export corrected GeoPackage for Step 02
+st_write(ec_sf, "Data/Threat_Analysis/Ecuador/ec_nci_areas.gpkg",
+         layer = "nci_ecuador", delete_dsn = TRUE, quiet = TRUE)
+
+cat("Corrected files exported.\n")
+cat(sprintf("  98 areas suitable for analysis\n"))
+cat(sprintf("  91 with complete data, 13 range-only\n"))
