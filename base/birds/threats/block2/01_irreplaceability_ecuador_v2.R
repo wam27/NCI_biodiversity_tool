@@ -41,7 +41,7 @@ OCC_STATS_XLSX   <- "Z:/NCI_2026/NCI_species_occ2_pa2.xlsx"
 RANGE_STATS_XLSX <- "Z:/NCI_2026/NCI_species_ranges2_pa2.xlsx"
 PA_SHAPEFILE     <- "Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp"
 TARGET_COUNTRY   <- "Ecuador"
-OUTPUT_DIR       <- "Data/Threat_Analysis/Ecuador2"
+OUTPUT_DIR       <- "Data/Threat_Analysis/Ecuador"
 MIN_AREA_HA      <- 100
 
 dir.create(OUTPUT_DIR, recursive = TRUE, showWarnings = FALSE)
