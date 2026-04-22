@@ -28,7 +28,7 @@ require(terra)
 #   $summary         — layer-level counts
 #______________________________________________________________________________
 
-RANGES_MULTI <- function(ranges, spp_name, layers) {
+RANGES_MULTI <- function(ranges, spp_name, layers, name_fields = NULL) {
 
   if (!"sci_name" %in% names(ranges)) ranges$sci_name <- spp_name
 
@@ -46,7 +46,7 @@ RANGES_MULTI <- function(ranges, spp_name, layers) {
     message("Processing layer: ", layer_name)
     lyr    <- layers[[layer_name]]
     lyr_df <- as.data.frame(lyr)
-
+    names(lyr_df) <- tolower(names(lyr_df))
     # ── Validate area_code ────────────────────────────────────────────────────
     if (!"area_code" %in% names(lyr_df)) {
       stop(sprintf(

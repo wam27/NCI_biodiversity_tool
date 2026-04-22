@@ -4,7 +4,7 @@
 setwd("Z:/NCI_2026")
 require(stringr)
 
-source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun3.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun5.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics.R")
 
 # Step 1: load raw SpatVectors as before
@@ -25,6 +25,7 @@ AOI5$area_code <- paste0("WDPA_", formatC(seq_len(nrow(AOI5)), width=4, flag="0"
 
 AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
 AOI6$area_code <- paste0("KBA_", formatC(seq_len(nrow(AOI6)), width=4, flag="0"))
+
 
 
 
@@ -50,6 +51,7 @@ ranges <- vect(
   "Data/Ranges/BIRDS_HBW_Birdlife/species/BOTW_2025.gpkg", layer = "all_species"    # Species ranges
 )
 
+
 layers <- list(
   country     = AOI1,
   pa          = AOI2,
@@ -60,10 +62,20 @@ layers <- list(
   
 )
 
+name_fields = list(
+  country  = "country",
+  pa       = "nombre_1",
+  programs = "nombre",
+  potenciales   = "nombre",
+  wdpa     = "name",
+  kba      = "nat_name"
+)
+
 
 out <- RANGES_MULTI(ranges    = ranges,
                     spp_name  = ranges$sci_name,
-                    layers    = layers)
+                    layers    = layers,
+                    name_fields = name_fields)
 
 # # Access results:
 summ<-out$summary                          # quick overview table
@@ -75,7 +87,7 @@ rsum<-out$richness_summary
 full<-out$all_spp_pa                       # all layers combined in one long table
 
 # Compute all metrics from richness output:
-metrics <- compute_metrics(out$richness_summary)
+metrics <- compute_metrics(rsum)
 
 full<-full%>% 
   select(-id, -sisid, -source, -compiler, -data_sens, -sens_comm,
