@@ -8,6 +8,7 @@ require(terra)
 # spp_name  : character vector of species names (same order as ranges)
 # layers    : named list of SpatVectors e.g.:
 #             list(country = countries_sv,
+
 #                  pa      = pa_sv,
 #                  mosaic  = mosaics_sv,
 #                  supermosaic = supermosaics_sv)
@@ -243,7 +244,7 @@ add_area <- function(sv, crs = "EPSG:6933") {
 
 # AOI1    <- add_area(AOI1)
 # AOI2           <- add_area(AOI2)
-AOI3      <- add_area(AOI3)
+#AOI3      <- add_area(AOI3)
 # AOI4  <- add_area(AOI4)
 # AOI5     <- add_area(AOI5)
 
