@@ -8,43 +8,12 @@ source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics.R")
 
 # Step 1: load raw SpatVectors as before
-AOI1 <- vect("Data/CountryBoundaries/MCEPB.gpkg")
-AOI1$area_code <- paste0("CTR_", formatC(seq_len(nrow(AOI1)), width=4, flag="0"))
-
-AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp")
-AOI2$area_code <- paste0("PA_", formatC(seq_len(nrow(AOI2)), width=4, flag="0"))
-
-AOI3 <- vect("Data/Protected_Areas/Programas/Programas.gpkg")
-AOI3$area_code <- paste0("PRG_", formatC(seq_len(nrow(AOI3)), width=4, flag="0"))
-
-AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030.shp")
-AOI4$area_code <- paste0("POT_", formatC(seq_len(nrow(AOI4)), width=4, flag="0"))
-
-AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB.shp")
-AOI5$area_code <- paste0("WDPA_", formatC(seq_len(nrow(AOI5)), width=4, flag="0"))
-
-AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025.shp")
-AOI6$area_code <- paste0("KBA_", formatC(seq_len(nrow(AOI6)), width=4, flag="0"))
-
-
-
-
-normalize_pais <- function(x) {
-  dplyr::case_when(
-    # Colombia
-    x %in% c("Colombia", "COLOMBIA", "Col", "COL") ~ "Colombia",
-    # Ecuador
-    x %in% c("Ecuador", "ECUADOR", "Ec", "ECU") ~ "Ecuador",
-    # Peru
-    x %in% c("Peru", "Perú", "PERU", "PERÚ", "PER") ~ "Peru",
-    # Bolivia
-    x %in% c("Bolivia", "BOLIVIA", "BOL") ~ "Bolivia",
-    # Mexico
-    x %in% c("Mexico", "México", "MEXICO", "MÉXICO", "MEX") ~ "Mexico",
-    # fallback — keeps value but flags it so you know to add a rule
-    TRUE ~ x
-  )
-}
+AOI1 <- vect("Data/CountryBoundaries/MCEPB_clean.gpkg")
+AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
+AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
+AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
+AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
 
 
 ranges <- vect(
