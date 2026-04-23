@@ -4,16 +4,12 @@ library(arrow)
 # Define ONLY the columns your app actually uses
 needed_cols <- c(
   "sci_name",
-  "presence",
-  "origin", 
-  "seasonal",
-  "poly_id",
-  "poly_name",
+  "area_code",
+  "norm_name",
   "layer",
   "pais",
   "richness_per_km2",
   "biodiv_surplus_std",
-  "source",
   "range_area_km2",
   "comm_name",
   "category",
