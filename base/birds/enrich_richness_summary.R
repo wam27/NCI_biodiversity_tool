@@ -39,7 +39,7 @@ SPP_COLS <- c(
   "population_trend",
   "migration",
   "family",
-  "Family_English_name",
+  "family_english_name",
   "order"
 )
 
@@ -75,8 +75,8 @@ enrich_richness_summary <- function(rsum, spp_db) {
     spp_slim$comm_name       <- as.character(spp_slim$comm_name)
   if ("family"          %in% names(spp_slim))
     spp_slim$family          <- as.character(spp_slim$family)
-  if ("Family_English_name" %in% names(spp_slim))
-    spp_slim$Family_English_name <- as.character(spp_slim$Family_English_name)
+  if ("family_english_name" %in% names(spp_slim))
+    spp_slim$family_english_name <- as.character(spp_slim$family_english_name)
   if ("order"           %in% names(spp_slim))
     spp_slim$order           <- as.character(spp_slim$order)
   if ("migration"       %in% names(spp_slim))
@@ -104,7 +104,7 @@ enrich_richness_summary <- function(rsum, spp_db) {
       comm_name_list  = if ("comm_name"           %in% names(long)) list(comm_name)           else list(NA),
       category_list   = if ("category"             %in% names(long)) list(category)             else list(NA),
       family_list     = if ("family"               %in% names(long)) list(family)               else list(NA),
-      family_eng_list = if ("Family_English_name"  %in% names(long)) list(Family_English_name)  else list(NA),
+      family_eng_list = if ("family_english_name"  %in% names(long)) list(family_english_name)  else list(NA),
       order_list      = if ("order"                %in% names(long)) list(order)                else list(NA),
       migration_list  = if ("migration"            %in% names(long)) list(migration)            else list(NA),
       trend_list      = if ("population_trend"     %in% names(long)) list(population_trend)     else list(NA),

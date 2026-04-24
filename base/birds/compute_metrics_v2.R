@@ -105,16 +105,6 @@ compute_metrics <- function(rsum_enriched,
     message("Warning: area_sqkm not found — richness_per_km2 set to NA.")
   }
 
-  if (has_ha) {
-    out <- out |>
-      mutate(richness_per_100ha = if_else(
-        !is.na(area_ha) & area_ha > 0,
-        round(richness / (area_ha / 100), 4), NA_real_))
-  } else {
-    out$richness_per_100ha <- NA_real_
-    message("Warning: area_ha not found — richness_per_100ha set to NA.")
-  }
-
   # ── SAR residuals — fitted per layer ────────────────────────────────────────
   if (has_sqkm) {
     out <- out |>
