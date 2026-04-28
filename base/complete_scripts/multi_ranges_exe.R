@@ -1,6 +1,7 @@
 
 setwd("Z:/NCI_2026")
 require(stringr)
+library(arrow)
 
 source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun6.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics_v2.R")
@@ -47,12 +48,6 @@ out <- RANGES_MULTI(ranges    = ranges_n,
                     layers    = layers)
 
 # # Access results:
-summ<-out$summary                          # quick overview table
-cr<-out$by_layer$country$richness       # SpatVector: countries with richness column
-par<-out$by_layer$pa$spp_pa_df            # long table: species x PA
-mr<-out$by_layer$mosaic$aoi_ranges       # ranges touching any mosaic
-full<-out$all_spp_pa                       # all layers combined in one long table
-
 rsum<-out$richness_summary
 
 HBW_ALL_MCEPB_FULL3<-read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
@@ -66,6 +61,35 @@ HBW_ALL_MCEPB_FULL3<-HBW_ALL_MCEPB_FULL3%>%
             by= 'sci_name')
 
 names(HBW_ALL_MCEPB_FULL3) <- tolower(names(HBW_ALL_MCEPB_FULL3))
+
+spp_slim <- HBW_ALL_MCEPB_FULL3 |>
+  distinct(sci_name, .keep_all = TRUE) |>
+  dplyr::select(
+    sci_name, comm_name, family, family_english_name,
+    order, category, endemic, range_area_km2,
+    migration, population_trend
+  ) |>
+  mutate(
+    iucn_group = case_when(
+      category %in% c("CR","EN","VU") ~ "Threatened",
+      category == "NT"                ~ "Near Threatened",
+      category == "LC"                ~ "Least Concern",
+      category == "DD"                ~ "Data Deficient",
+      TRUE                            ~ "Unknown"
+    ),
+    endemic   = as.logical(endemic),
+    range_area_km2 = as.numeric(range_area_km2)
+  )
+
+# Save — this is all global.R ever needs to load
+arrow::write_parquet(
+  spp_slim,
+  "Data/Lists/List of Birds/spp_slim.parquet"
+)
+
+cat("spp_slim saved:", nrow(spp_slim), "species,", ncol(spp_slim), "columns\n")
+print(names(spp_slim))
+
 
 #Join ecological data for each species
 rsum_enriched <- enrich_richness_summary(
@@ -85,6 +109,7 @@ compute_intersections(
     potenciales = AOI4,
     wdpa        = AOI5,
     kba         = AOI6
+    
   )
 )
 
@@ -96,13 +121,24 @@ metrics <- compute_metrics(
     rsum_enriched,
     intersections_file = intersec
   )
-  
 
-#Save csv
-readr::write_csv(
-  metrics,
-  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v3.csv"
+# Columns to DROP before saving — list-columns that don't serialise
+list_cols <- c("sci_names_list", "comm_name_list", "category_list",
+               "family_list", "family_eng_list", "order_list",
+               "migration_list", "trend_list", "range_km2_list",
+               "endemic_list")
+
+# ── Save ranges metrics ───────────────────────────────────────────────────────
+metrics_save <- metrics |>
+  dplyr::select(-any_of(list_cols), -richness_per_100ha)
+
+arrow::write_parquet(
+  metrics_save,
+  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v2.parquet"
 )
+
+cat("Ranges metrics saved:", nrow(metrics_save), "rows,", ncol(metrics_save), "cols\n")
+cat("Columns:\n"); print(names(metrics_save))
 
 
 #____________________________________________________
@@ -110,10 +146,38 @@ readr::write_csv(
 #____________________________________________________
 
 occ_mcepb_full<-fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.csv")
-occ_mcepb_full<-occ_mcepb_full%>%
-  mutate(range_area_km2=NA_real_)
 
 names(occ_mcepb_full) <- tolower(names(occ_mcepb_full))
+
+# Slim to one row per species — only columns the app needs
+occ_spp_slim <- occ_mcepb_full |>
+  distinct(scientific_name, .keep_all = TRUE) |>
+  dplyr::select(
+    sci_name        = scientific_name,   # standardise to sci_name as join key
+    comm_name,
+    family,
+    family_english_name,
+    order,
+    category,
+    endemic,
+    migration,
+    population_trend
+  ) |>
+  mutate(
+    iucn_group = case_when(
+      category %in% c("CR","EN","VU") ~ "Threatened",
+      category == "NT"                ~ "Near Threatened",
+      category == "LC"                ~ "Least Concern",
+      category == "DD"                ~ "Data Deficient",
+      TRUE                            ~ "Unknown"
+    ),
+    endemic        = as.logical(endemic)
+  )
+
+arrow::write_parquet(
+  occ_spp_slim,
+  "Data/Occurrences/eBird/eBird_AOI/occ_spp_slim.parquet"
+)
 
 # ── Convert to SpatVector ─────────────────────────────────────────────────────
 occ_sv <- terra::vect(
@@ -129,7 +193,7 @@ occ_results <- POINTS_MULTI(
       country  = AOI1,
       pa       = AOI2,
       programs = AOI3,
-      potenc   = AOI4,
+      potenciales   = AOI4,
       wdpa     = AOI5,
       kba      = AOI6
     ),
@@ -146,10 +210,16 @@ rsum_enriched_occ <- enrich_richness_summary(
 )
 
 
-occ_metrics <- 
-  
-  
-  (rsum_enriched_occ)
+occ_metrics <- compute_metrics(rsum_enriched_occ)
 
+occ_metrics_save <- occ_metrics |>
+  dplyr::select(-any_of(list_cols),-any_of("range_area_km2"))
 
+arrow::write_parquet(
+  occ_metrics_save,
+  "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI_v2.parquet"
+)
+
+cat("Occ metrics saved:", nrow(occ_metrics_save), "rows,", ncol(occ_metrics_save), "cols\n")
+cat("Columns:\n"); print(names(occ_metrics_save))
 
