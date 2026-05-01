@@ -21,9 +21,9 @@ library(sf)
 library(pushoverr)
 library(rgeos)
 
-setwd("D:/Projects2026/NCI_2026/Data")
-set_pushover_user(user="u7f1fpykup14qxbxhfd4j5ox8qfojt")
-set_pushover_app(token="a6td7gih26btqz3bp1k9gd9btkyyj1")
+setwd("Z:/NCI_2026/Data/AOHs/Sample")
+#set_pushover_user(user="u7f1fpykup14qxbxhfd4j5ox8qfojt")
+#set_pushover_app(token="a6td7gih26btqz3bp1k9gd9btkyyj1")
 
 rgdal_show_exportToProj4_warnings="none"
 auk_set_ebd_path("D:/Bird Range Mapping/MapLayers/eBird_data", overwrite = FALSE)
@@ -35,8 +35,8 @@ keep.gbif = TRUE
 buffer = 1000 #set in m
 non.detect.size = 5 #set in Km
 non.detect.thresh = 25
-targets <- read.csv("./target_list_final.csv", header = TRUE)
-targets <- targets[,2]
+targets <- read.csv("targets.csv", header = TRUE)
+targets <- targets[,1]
 ################################################
 
 #Load Functions
@@ -52,10 +52,10 @@ nnInterpolate <- dget("Functions/nnInterpolate.R")
 SAmer.proj <- CRS("+proj=aea +lat_1=-5 +lat_2=-42 +lat_0=-32 +lon_0=-60 +x_0=0 +y_0=0 +ellps=aust_SA +datum=WGS84 +units=m +no_defs")
 WGS84.proj <- CRS("+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs")
 land <- readOGR(dsn = '.', layer = "Amer_land")
-forest <- raster("Hansen3.tif")
-DEM <- raster("DEM_1km.tif")
+forest <- raster("af_1km_forest2000.tif")
+DEM <- raster("af_1km_dem.tif")
 all_spp <- readOGR(dsn = '.', layer = "Amer_spp2")
-bl.elev <- read.csv("D:/Bird Range Mapping/MapLayers/BL_elevations2.csv", stringsAsFactors=FALSE)
+bl.elev <- read.csv("BL_elevations2.csv", stringsAsFactors=FALSE)
 
 #colors
 hab.refine.col <- "#808080"
