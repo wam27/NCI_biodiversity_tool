@@ -7,16 +7,16 @@ library(lubridate)
 library(tictoc)
 
 
-setwd("D:/Projects2026/NCI_2026/")
-set_pushover_user(user="u7f1fpykup14qxbxhfd4j5ox8qfojt")
-set_pushover_app(token="a6td7gih26btqz3bp1k9gd9btkyyj1")
+setwd("Z:/NCI_2026")
+#set_pushover_user(user="u7f1fpykup14qxbxhfd4j5ox8qfojt")
+#set_pushover_app(token="a6td7gih26btqz3bp1k9gd9btkyyj1")
 
 
 #Load Functions
-arc2line <- dget("Scripts/alpha_hull/arc2line.R")
-ahull2lines <- dget("Scripts/alpha_hull/ahull2lines_v3.R")
-spLines2poly <- dget("Scripts/alpha_hull/spLines2poly_v2.R")
-alphahull <- dget("Scripts/alpha_hull/alphahull_v4.R")
+arc2line <- dget("Scripts/Git/NCI_biodiversity_tool/alpha_hull/arc2line.R")
+ahull2lines <- dget("Scripts/Git/NCI_biodiversity_tool/alpha_hull/ahull2lines_v3.R")
+spLines2poly <- dget("Scripts/Git/NCI_biodiversity_tool/alpha_hull/spLines2poly_v2.R")
+alphahull <- dget("Scripts/Git/NCI_biodiversity_tool/alpha_hull/alphahull_v4.R")
 
 
 ##################SET VARIABLES################
@@ -26,10 +26,11 @@ buffer = 1000 #set in m
 ################################################
 
 ####Load Data
-Avilist_HBW <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_NCI_CA_2242.csv")
-targets <- Avilist_HBW$Scientific_name
-targetsBL <- Avilist_HBW$Scientific_name_BL
-sp_code <- Avilist_HBW$Species_code_Cornell_Lab
+#Avilist_HBW <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_NCI_CA_2242.csv")
+#targets <- Avilist_HBW$Scientific_name
+targets <- 'Lipaugus atter'
+#targetsBL <- Avilist_HBW$Scientific_name_BL
+#sp_code <- Avilist_HBW$Species_code_Cornell_Lab
 #Get ranges in NCI conservation areas
 HBW_ENR_NCI <- vect(paste0("Data/Ranges/BIRDS_HBW_Birdlife/species/Birds_ENR_NCI_CA.gpkg"))
 
