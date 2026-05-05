@@ -1,5 +1,5 @@
 # Load custom ahull2 function
-ahull2 <- dget("Scripts/alpha_hull/ahull.R")
+ahull2 <- dget("Scripts/Git/NCI_biodiversity_tool/alpha_hull/ahull.R")
 
 # Main alphahull function
 alphahull <- function(points, 
