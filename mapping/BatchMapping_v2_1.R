@@ -6,7 +6,7 @@
 ###############################################################################
 
 # ── Libraries ────────────────────────────────────────────────────────────────
-library(webshot2) 
+#library(webshot2) 
 library(terra)          # replaces raster + rgdal raster I/O
 library(sf)             # replaces rgdal vector I/O, rgeos, maptools, spdplyr
 library(dplyr)
@@ -519,6 +519,7 @@ all_spp <- st_read(
   layer = "all_species"
 )
 
+
 bl_elev <- read.csv("BL_elevations2.csv", stringsAsFactors = FALSE)
 
 # ── Colour Palette ───────────────────────────────────────────────────────────
@@ -787,6 +788,13 @@ for (i in start_idx:length(targets)) {
                             crs = wgs84_crs)
       }
     }
+    
+    st_write(ebd_hi,
+             paste0("Spp_records/", sci_name_abbrv, "hi_ebd.gpkg"),
+             delete_dsn = TRUE, quiet = TRUE)
+    
+    
+    
     
     # ── Species presences ──
     species_df <- ebd_sp %>% filter(keep == "Y")
