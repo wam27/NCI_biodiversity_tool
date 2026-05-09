@@ -24,7 +24,7 @@ library(dplyr)
 library(stringr)
 library(tictoc)
 # Set up the environment
-setwd("D:/Projects2026/NCI_2026/")
+setwd("Z:/NCI_2026")
 
 
 #####################  B. GET NCI CONSERVATION AREAS AND PROGRAMS ##############################

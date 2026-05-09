@@ -24,10 +24,17 @@ ranges <- vect(
   "Data/Ranges/BIRDS_HBW_Birdlife/species/BOTW_2025.gpkg", layer = "all_species"    # Species ranges
 )
 
-ranges_n <- ranges[
-  ranges$origin == 1 &
-    ranges$presence == 1 &
-    ranges$seasonal <= 3,
+MDD_Global_Ranges <- vect("Data/Ranges/MAMMALS_MDD/MDD_Global.gpkg")
+
+Global_Ranges1 <- vect("Data/Ranges/MAMMALS_IUCN/MAMMALS_PART1.shp")
+Global_Ranges2 <- vect("Data/Ranges/MAMMALS_IUCN/MAMMALS_PART2.shp")
+
+Global_Ranges_Total <- rbind(Global_Ranges1,Global_Ranges2)
+
+ranges_n <- Global_Ranges_Total[
+  Global_Ranges_Total$origin == 1 &
+    Global_Ranges_Total$presence == 1 &
+    Global_Ranges_Total$seasonal <= 3,
 ]
 
 
@@ -43,8 +50,8 @@ layers <- list(
 )
 
 
-out <- RANGES_MULTI(ranges    = ranges_n,
-                    spp_name  = ranges$sci_name,
+out_mdd <- RANGES_MULTI(ranges    = MDD_Global_Ranges,
+                    spp_name  = MDD_Global_Ranges$sciname,
                     layers    = layers)
 
 # # Access results:
