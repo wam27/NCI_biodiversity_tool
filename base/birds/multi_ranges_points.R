@@ -1,4 +1,4 @@
-#setwd("Z:/NCI_2026")
+setwd("Z:/NCI_2026")
 require(stringr)
 require(dplyr)
 require(data.table)
@@ -8,25 +8,25 @@ source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics_v3.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/enrich_richness_summary_v3.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_intersections_v3.R")
-source("Scripts/Git/NCI_biodiversity_tool/base/birds/points_multi_V2.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/points_multi_V3.R")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LOAD SPATIAL LAYERS
 # ─────────────────────────────────────────────────────────────────────────────
-AOI1 <- vect("Data/CountryBoundaries/MCEPB_clean.gpkg")
-AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
-AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
-AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
-AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
-AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
+AOI1 <- vect("Data/Protected_Areas/Corredores_Colombia/Corredores_Colombia.shp")
+# AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
+# AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
+# AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
+# AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
+# AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
 
 layers <- list(
-  country     = AOI1,
-  pa          = AOI2,
-  programs    = AOI3,
-  potenciales = AOI4,
-  wdpa        = AOI5,
-  kba         = AOI6
+  corredor     = AOI1#,
+  # pa          = AOI2,
+  # programs    = AOI3,
+  # potenciales = AOI4,
+  # wdpa        = AOI5,
+  # kba         = AOI6
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -166,6 +166,12 @@ occ_mcepb_full <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_
 # and adding it as NA breaks range metrics in compute_metrics
 names(occ_mcepb_full) <- tolower(names(occ_mcepb_full))
 
+duped_cols <- which(names(occ_mcepb_full) == "scientific_name")
+names(occ_mcepb_full)[duped_cols[2]] <- "scient_name"
+
+occ_mcepb_full_coord <- occ_mcepb_full%>%
+  select(scientific_name,sci_name,latitude, longitude)
+
 # ── Save slim occurrence species table for app use ────────────────────────────
 occ_spp_slim <- occ_mcepb_full |>
   distinct(scientific_name, .keep_all = TRUE) |>
@@ -203,10 +209,12 @@ cat("occ_spp_slim saved:", nrow(occ_spp_slim), "species,", ncol(occ_spp_slim), "
 # OCCURRENCES — STEP 2: SPATIAL INTERSECTION
 # ─────────────────────────────────────────────────────────────────────────────
 occ_sv <- terra::vect(
-  occ_mcepb_full,
+  occ_mcepb_full_coord,
   geom = c("longitude", "latitude"),
   crs  = "EPSG:4326"
 )
+
+occ_sv <- vect("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.gpkg")
 
 occ_results <- POINTS_MULTI(
   points = occ_sv,
@@ -214,6 +222,9 @@ occ_results <- POINTS_MULTI(
 )
 
 oc_sum <- occ_results$richness_summary
+oc_spp <- occ_results$all_spp_pa
+
+write.csv(oc_sum,"Data/Occurrences/eBird/eBird_AOI/occ_corredores_col.csv")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # OCCURRENCES — STEP 3: ENRICH WITH SPECIES ATTRIBUTES

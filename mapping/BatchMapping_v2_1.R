@@ -45,7 +45,7 @@ setwd("Z:/NCI_2026/Data/AOHs/Sample")
 # │   - Requires full EBD + full sampling files set via auk_set_ebd_path()    │
 # └────────────────────────────────────────────────────────────────────────────┘
 
-run_mode <- "single"  # "single" or "batch"
+run_mode <- "batch"  # "single" or "batch"
 
 # Single-species settings
 single_species       <- "Lipaugus ater"
@@ -63,7 +63,7 @@ batch_start_index   <- 1  # which row of targets.csv to start from
 # ── Pipeline Parameters ─────────────────────────────────────────────────────
 validate          <- FALSE
 keep.hi           <- TRUE
-keep.gbif         <- TRUE
+keep.gbif         <- FALSE
 buffer            <- 1000    # alpha hull buffer in metres
 non.detect.size   <- 5       # non-detection grid cell size in km
 non.detect.thresh <- 25      # minimum checklists per cell for absence

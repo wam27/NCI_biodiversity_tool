@@ -434,36 +434,3 @@ write.csv(report_table,
 message("\n", paste(rep("═", 60), collapse = ""))
 message("Pipeline complete. Results saved.")
 message(paste(rep("═", 60), collapse = ""))
-```
-
-## Final Workflow
-
-```text
-BirdLife Range
-↓
-Forest Mask
-↓
-Elevation Mask
-↓
-Final Area of Habitat
-```
-
-## Conceptual Interpretation
-
-This is now a:
-  
-  * habitat-refined range model
-* environmentally constrained AOH
-* range-based suitability model
-
-rather than an occupancy-informed AOH.
-
-It is particularly useful for:
-  
-  * poorly sampled species
-* large-scale assessments
-* connectivity analyses
-* corridor planning
-* potential habitat mapping
-* sensitivity analyses
-* conservation prioritization
