@@ -35,7 +35,7 @@ EA_CRS <- "+proj=aea +lat_1=-5 +lat_2=2 +lat_0=-1.5 +lon_0=-78 +datum=WGS84"
 
 # Consistent color palette — used across all figures
 COL_NCI         <- "#2d8a4e"   # forest green
-COL_UNPROTECTED <- "#c8a96e"   # dry earth
+COL_UNPROTECTED <- "#333333"   # dry earth
 COL_WDPA        <- "#6b93c4"   # muted blue (masked, reference only)
 COL_AOI         <- "#333333"   # AOI boundary
 
@@ -325,13 +325,13 @@ fig1 <- ggplot() +
                        unprotected_area_km2,
                        unprotected_area_km2 / aoi_area_km2 * 100),
     caption = "Green = NCI conservation areas  |  Tan = Unprotected  |  WDPA areas masked"
-  ) +
-  annotation_north_arrow(
-    location = "tr", which_north = "true",
-    pad_x = unit(0.1, "in"), pad_y = unit(0.1, "in"),
-    style = ggspatial::north_arrow_fancy_orienteering(
-      fill = c("grey40", "white"), line_col = "grey20")
-  )
+  ) #+
+  # annotation_north_arrow(
+  #   location = "tr", which_north = "true",
+  #   pad_x = unit(0.1, "in"), pad_y = unit(0.1, "in"),
+  #   style = ggspatial::north_arrow_fancy_orienteering(
+  #     fill = c("grey40", "white"), line_col = "grey20")
+  # )
 
 # Handle missing ggspatial gracefully
 fig1 <- tryCatch({
