@@ -13,30 +13,30 @@ source("Scripts/Git/NCI_biodiversity_tool/base/birds/points_multi_V3.R")
 # ─────────────────────────────────────────────────────────────────────────────
 # LOAD SPATIAL LAYERS
 # ─────────────────────────────────────────────────────────────────────────────
-AOI1 <- vect("Data/Protected_Areas/Corredores_Colombia/Corredores_Colombia.shp")
-# AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
-# AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
-# AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
-# AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
-# AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
+AOI1 <- vect("Data/CountryBoundaries/MCEPB_clean.gpkg")
+AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
+AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
+AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
+AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
 
 layers <- list(
-  corredor     = AOI1#,
-  # pa          = AOI2,
-  # programs    = AOI3,
-  # potenciales = AOI4,
-  # wdpa        = AOI5,
-  # kba         = AOI6
+  country     = AOI1,
+  pa          = AOI2,
+  programs    = AOI3,
+  potenciales = AOI4,
+  wdpa        = AOI5,
+  kba         = AOI6
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
 # LOAD SPECIES MASTER TABLE
 # ─────────────────────────────────────────────────────────────────────────────
-HBW_ALL_MCEPB_FULL3 <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473.csv")
-fam                 <- read.csv("Data/Lists/List of Birds/family_eng_names.csv")
-
-HBW_ALL_MCEPB_FULL3 <- HBW_ALL_MCEPB_FULL3 |>
-  left_join(fam |> distinct(sci_name, .keep_all = TRUE), by = "sci_name")
+HBW_ALL_MCEPB_FULL3 <- read.csv("Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473_v2.csv")
+# fam                 <- read.csv("Data/Lists/List of Birds/family_eng_names.csv")
+# 
+# HBW_ALL_MCEPB_FULL3 <- HBW_ALL_MCEPB_FULL3 |>
+#   left_join(fam |> distinct(sci_name, .keep_all = TRUE), by = "sci_name")
 
 names(HBW_ALL_MCEPB_FULL3) <- tolower(names(HBW_ALL_MCEPB_FULL3))
 
@@ -60,7 +60,7 @@ spp_slim <- HBW_ALL_MCEPB_FULL3 |>
   distinct(sci_name, .keep_all = TRUE) |>
   dplyr::select(
     sci_name, comm_name, family, family_english_name,
-    order, category, endemic, range_area_km2,
+    order, category, endemic,  countries, range_area_km2,
     migration, population_trend
   ) |>
   mutate(
@@ -151,7 +151,7 @@ metrics_save <- metrics |> dplyr::select(-any_of(list_cols))
 
 arrow::write_parquet(
   metrics_save,
-  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v2.parquet"
+  "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v3.parquet"
 )
 cat("Ranges metrics saved:", nrow(metrics_save), "rows,", ncol(metrics_save), "cols\n")
 print(names(metrics_save))
@@ -183,6 +183,7 @@ occ_spp_slim <- occ_mcepb_full |>
     order,
     category,
     endemic,
+    countries,
     migration,
     population_trend
     # range_area_km2 intentionally omitted — not available for occurrences

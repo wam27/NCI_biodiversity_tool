@@ -248,6 +248,7 @@ Avilist_sel <- Avilist %>%
   )
 
 occ_mcepb <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
+
 occ_mcepb_uniq <- occ_mcepb%>%
   select('scientific_name',
          'common_name', 
@@ -501,6 +502,13 @@ results_df <- results_df |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
 
 write.csv(results_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
+
+
+#############
+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+#$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
+
+
 
 
 #Comparing with range data

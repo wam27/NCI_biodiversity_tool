@@ -31,8 +31,9 @@ library(rredlist)
 library(tictoc)
 
 
-setwd("D:/Projects2026/NCI_2026/")
+setwd("Z:/NCI_2026")
 source("Scripts/Git/NCI_biodiversity_tool/base/functions_iucn.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/harmonize3.R")
 
 ####
 #### 1. LOAD DATA ####
@@ -64,9 +65,6 @@ info_df<-HBW_ALL_df
 #Get dat from IUCN
 
 results_df   <- run_iucn_batch(info_df)
-
-
-
 
 
 # ── Load data ──────────────────────────────────────────────────────────────────
@@ -205,18 +203,18 @@ HBW_ALL_MCEPB_FULL[is.na(HBW_ALL_MCEPB_FULL$min_elev)] <- 0
 HBW_ALL_MCEPB_FULL$max_elev[is.na(HBW_ALL_MCEPB_FULL$max_elev)] <- 0
 
 
-# HBW_ALL_MCEPB_FULL2<-HBW_ALL_MCEPB_FULL%>% 
-#   select(-id, -sisid, -presence, -origin,        
-#        -seasonal, -source, -compiler, -data_sens, -sens_comm,     
-#        -dist_comm, -tax_comm, -generalisd, -citation, -yrcompiled,    
-#        -yrmodified, -version)
-# 
+HBW_ALL_MCEPB_FULL2<-HBW_ALL_MCEPB_FULL%>%
+  select(-id, -sisid, -presence, -origin,
+       -seasonal, -source, -compiler, -data_sens, -sens_comm,
+       -dist_comm, -tax_comm, -generalisd, -citation, -yrcompiled,
+       -yrmodified, -version)
+
 # HBW_ALL_MCEPB_FULL3<-HBW_ALL_df%>%
 #   left_join(HBW_ALL_MCEPB_FULL2, by="sci_name")
 
 
 #Save matching species
-HBW_ALL_MCEPB_FULL3 <- HBW_ALL_MCEPB_FULL3 |>
+HBW_ALL_MCEPB_FULL3 <- HBW_ALL_MCEPB_FULL2 |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
-write.csv(family_name,"Data/Lists/List of Birds/family_eng_names.csv")
+write.csv(HBW_ALL_MCEPB_FULL3,"Data/Lists/List of Birds/HBW_AVILIST_MCEPB_3473_v2.csv")
 

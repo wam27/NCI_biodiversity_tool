@@ -17,7 +17,7 @@ get_iucn_data <- function(genus, species,
                           api_key          = Sys.getenv("IUCN_REDLIST_KEY")) {
   empty_result <- list(
     sis_id = NA, order = NA, family = NA, comm_name = NA,
-    category = NA, endemic = NA, season = NA,
+    category = NA, endemic = NA, countries = NA, season = NA,
     population_trend = NA, threats = NA, habitats = NA,
     migration = NA, systems = NA,
     min_elev = NA, max_elev = NA, url = NA
@@ -32,7 +32,30 @@ get_iucn_data <- function(genus, species,
     sp_data <- rl_species_latest(genus, species, key = api_key)
     if (is.null(sp_data)) return(empty_result)
     
+    locs <- sp_data$locations
+    
+    country_col <- intersect(
+      c("country_code", "code"),
+      names(locs)
+    )[1]
+    
     supp <- sp_data$supplementary_info
+    
+    country_codes <- character(0)
+    
+    if (!is.null(locs) &&
+        nrow(locs) > 0 &&
+        !is.na(country_col)) {
+      
+      country_codes <- sort(
+        unique(
+          locs[[country_col]][!is.na(locs[[country_col]])]
+        )
+      )
+      
+    }
+    
+   
     
     sis_id <- sp_data$sis_taxon_id %||% NA
     order  <- sp_data$taxon$order_name %||% NA
@@ -58,23 +81,40 @@ get_iucn_data <- function(genus, species,
       sp_data$population_trend$code %||% NA
     
     # endemic
-    endemic <- tryCatch(
-      if (!is.null(sp_data$locations) && nrow(sp_data$locations) > 0)
-        any(sp_data$locations$is_endemic, na.rm = TRUE)
-      else NA,
-      error = function(e) NA
-    )
+    # country endemic (strict definition)
+    
+    endemic <- if (length(country_codes) == 0) {
+      
+      NA
+      
+    } else {
+      
+      length(country_codes) == 1
+      
+    }
     
     # season — seasonality is a list-column, unlist it
     season <- NA
     if (!is.null(sp_data$locations) && nrow(sp_data$locations) > 0) {
       loc     <- sp_data$locations
-      loc_sel <- loc[loc$country_code %in% target_countries, ]
+      loc_sel <- loc[loc[[country_col]] %in% target_countries, ]
+      
+      countries <- if (length(country_codes) > 0) {
+        
+        paste(country_codes, collapse = "; ")
+        
+      } else {
+        
+        NA_character_
+        
+      }
       src     <- if (nrow(loc_sel) > 0) loc_sel$seasonality else loc$seasonality
       sv      <- unique(unlist(src))
       sv      <- sv[!is.na(sv)]
       if (length(sv) > 0) season <- paste(sv, collapse = "; ")
     }
+    
+    
     
     # threats — can be empty list()
     threats <- NA
@@ -111,6 +151,7 @@ get_iucn_data <- function(genus, species,
       comm_name        = comm_name,
       category         = category,
       endemic          = endemic,
+      countries        = countries,
       season           = season,
       population_trend = population_trend,
       threats          = threats,
@@ -169,7 +210,7 @@ run_iucn_batch <- function(species_df,
       error = function(e) {
         message("  ✗ Batch error [", g, " ", s, "]: ", conditionMessage(e))
         list(sis_id = NA, order = NA, family = NA, comm_name = NA,
-             category = NA, endemic = NA, season = NA,
+             category = NA, endemic = NA, countries = NA, season = NA,
              population_trend = NA, threats = NA, habitats = NA,
              migration = NA, systems = NA,
              min_elev = NA, max_elev = NA, url = NA)

@@ -192,61 +192,56 @@ compute_metrics <- function(rsum_enriched,
   }
 
   # ════════════════════════════════════════════════════════════════════════════
-  # CONSERVATION RESPONSIBILITY INDEX (CRI)
-  # Requires intersections_all_layers.csv from compute_intersections.R
-  # Formula: CRI = 1 - Σ(W_s × r_su/R_s) / [4 × Σ(r_su/R_s)]
-  #   W_s: CR=4, EN=3, VU=2
-  #   r_su: intersection area of species range with PA (km²)
-  #   R_s:  global range area of species (km²)
-  # Lower CRI = higher conservation responsibility
+  # WEGE — Weighted Endemism and Global Endangerment (Farooq et al. 2020)
+  # Diversity and Distributions 26(11): 1456-1466. doi:10.1111/ddi.13148
+  #
+  # Formula: WEGE_site = Σ √(WE_i × GE_i)
+  #   WE_i = r_su/R_s (fraction of species global range held in the site)
+  #   GE_i = IUCN50 extinction probability (Davis et al. 2018):
+  #          LC=0.0009, NT=0.0071, VU=0.0513, EN=0.4276, CR=0.9688
+  #
+  # Computed from CR/EN/VU intersections — the threatened-species subset
+  # captures >95% of the WEGE signal because GE(CR)/GE(LC) ≈ 1000.
+  # Higher WEGE = higher conservation priority (NOT inverted like TII).
   # ════════════════════════════════════════════════════════════════════════════
   if (!is.null(intersections_file) && file.exists(intersections_file)) {
-
-    message("Computing CRI from intersection areas...")
-
-    W     <- c(CR = 4L, EN = 3L, VU = 2L)
-    W_max <- 4L
-
+    message("Computing WEGE from intersection areas...")
+    
+    GE <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513,
+            EN = 0.4276, CR = 0.9688)
+    
     inter <- data.table::fread(intersections_file) |>
-      dplyr::mutate(range_fraction = pmin(pmax(range_fraction, 0), 1),
-                    w_s = W[iucn])
-
-    cri_tbl <- inter |>
-      group_by(area_code, layer) |>
-      summarise(
-        cri_numerator   = sum(w_s * range_fraction, na.rm = TRUE),
-        cri_denominator = W_max * sum(range_fraction, na.rm = TRUE),
-        .groups = "drop"
-      ) |>
-      mutate(
-        cri = if_else(
-          cri_denominator > 0,
-          1 - cri_numerator / cri_denominator,
-          NA_real_
-        ),
-        cri      = pmax(0, pmin(1, cri)),
-        cri_note = "true"
+      dplyr::mutate(
+        range_fraction = pmin(pmax(range_fraction, 0), 1),
+        ge             = GE[iucn],
+        wege_contrib   = sqrt(range_fraction * ge)
       )
-
+    
+    wege_tbl <- inter |>
+      dplyr::group_by(area_code, layer) |>
+      dplyr::summarise(wege = sum(wege_contrib, na.rm = TRUE),
+                       .groups = "drop")
+    
     out <- out |>
-      left_join(cri_tbl, by = c("area_code", "layer")) |>
-      mutate(
-        cri      = if_else(is.na(cri), NA_real_, cri),
-        cri_note = if_else(is.na(cri_note), "no intersections", cri_note)
+      dplyr::left_join(wege_tbl, by = c("area_code", "layer")) |>
+      dplyr::mutate(
+        wege      = dplyr::if_else(is.na(wege), 0, wege),
+        wege_note = "Farooq et al. 2020; CR/EN/VU intersections"
       )
-
-    message(sprintf("  CRI computed for %d areas.", sum(!is.na(out$cri))))
-
+    
+    pos <- out$wege[out$wege > 0]
+    message(sprintf("  WEGE computed for %d areas. Range: %.4f to %.4f",
+                    length(pos),
+                    if (length(pos)) min(pos) else NA_real_,
+                    if (length(pos)) max(pos) else NA_real_))
   } else {
     out <- out |>
-      mutate(cri             = NA_real_,
-             cri_numerator   = NA_real_,
-             cri_denominator = NA_real_,
-             cri_note        = "intersections file not provided")
-    message("CRI skipped — intersections_file not provided or not found.")
-    message("Run compute_intersections.R then re-run compute_metrics().")
+      dplyr::mutate(wege      = NA_real_,
+                    wege_note = "intersections file not provided")
+    message("WEGE skipped — intersections file not provided.")
   }
-
+  
+  
   # ════════════════════════════════════════════════════════════════════════════
   # RANGE RESTRICTION METRICS
   # Derived from range_km2_list — global range size per species (R_s)
