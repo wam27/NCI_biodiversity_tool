@@ -162,9 +162,11 @@ print(names(metrics_save))
 # ─────────────────────────────────────────────────────────────────────────────
 occ_mcepb_full <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_full.csv")
 
+
 # FIX: do NOT add range_area_km2 = NA — it does not exist in this table
 # and adding it as NA breaks range metrics in compute_metrics
 names(occ_mcepb_full) <- tolower(names(occ_mcepb_full))
+
 
 duped_cols <- which(names(occ_mcepb_full) == "scientific_name")
 names(occ_mcepb_full)[duped_cols[2]] <- "scient_name"

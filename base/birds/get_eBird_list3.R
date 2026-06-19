@@ -249,6 +249,7 @@ Avilist_sel <- Avilist %>%
 
 occ_mcepb <- fread("Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445.csv")
 
+
 occ_mcepb_uniq <- occ_mcepb%>%
   select('scientific_name',
          'common_name', 
@@ -397,8 +398,8 @@ rownames(sp) <- NULL
 spp_mcepb_match_HBW3 <- rbind(spp_mcepb_match_HBW2,
                               sp)
 
-#spp_mcepb_match_HBW3[spp_mcepb_match_HBW3$scientific_name == "Scytalopus whitneyi", 'HBW.BirdLife.International..v9.1.'] <- "New species1"
-#spp_mcepb_match_HBW3[spp_mcepb_match_HBW3$scientific_name == "Scytalopus frankeae", 'HBW.BirdLife.International..v9.1.'] <- "New species2"
+spp_mcepb_match_HBW3[spp_mcepb_match_HBW3$scientific_name == "Scytalopus whitneyi", 'HBW.BirdLife.International..v9.1.'] <- "New species1"
+spp_mcepb_match_HBW3[spp_mcepb_match_HBW3$scientific_name == "Scytalopus frankeae", 'HBW.BirdLife.International..v9.1.'] <- "New species2"
 
 
 occ_avi_birdbase_hbw <- spp_mcepb_concern6 %>%
@@ -501,7 +502,7 @@ results_df  <- run_iucn_batch(occ_avi_birdbase_hbw3)
 results_df <- results_df |>
   mutate(across(where(is.list), ~ sapply(., function(x) paste(x, collapse = "; "))))
 
-write.csv(results_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master.csv")
+write.csv(results_df,"Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_v2.csv")
 
 
 #############
