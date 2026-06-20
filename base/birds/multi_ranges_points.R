@@ -88,6 +88,7 @@ ranges <- vect(
   layer = "all_species"
 )
 
+
 ranges_n <- ranges[
   ranges$origin == 1 &
   ranges$presence == 1 &
