@@ -331,6 +331,34 @@ compute_metrics <- function(rsum_enriched,
     message("Warning: boreal_list not found — n_boreal set to NA.")
     message("  Add 'is_boreal' to SPP_COLS in enrich_richness_summary and rerun.")
   }
+  
+  
+  # ════════════════════════════════════════════════════════════════════════════
+  # EBIRD ENDEMISM METRICS (official country lists, Spanish "Endémico" tags)
+  # Derived from endemic_ebird_list / near_endemic_ebird_list — TRUE/FALSE
+  # per species. Requires enrich_richness_summary to include
+  # is_endemic_ebird / is_near_endemic_ebird in SPP_COLS.
+  # ════════════════════════════════════════════════════════════════════════════
+  has_endemic_ebird <- "endemic_ebird_list" %in% names(out)
+  if (has_endemic_ebird) {
+    out <- out |>
+      mutate(
+        n_endemic_ebird = sapply(endemic_ebird_list, function(x)
+          sum(x == TRUE, na.rm = TRUE))
+      )
+  } else {
+    out$n_endemic_ebird <- NA_integer_
+    message("Warning: endemic_ebird_list not found — n_endemic_ebird set to NA.")
+    message("  Add 'is_endemic_ebird' to SPP_COLS in enrich_richness_summary and rerun.")
+  }
+  
+  # ════════════════════════════════════════════════════════════════════════════
+  # EBIRD ENDEMISM METRIC (official country lists, Spanish "Endémico" tags)
+  # Derived from endemic_ebird_list — TRUE/FALSE per species.
+  # NOTE: includes 1 "Casi endémico" (near-endemic) species folded in with
+  # true endemics — negligible at this sample size, not split out separately.
+  # Requires enrich_richness_summary to include is_endemic_ebird in SPP_COLS.
+  # ════════════════════════════════════════════════════════════════════════════
 
   # ════════════════════════════════════════════════════════════════════════════
   # POPULATION TREND METRICS

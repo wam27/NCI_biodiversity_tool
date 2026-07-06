@@ -41,6 +41,7 @@ SPP_COLS <- c(
   "comm_name",
   "category",
   "endemic",
+  "is_endemic_ebird",
   "population_trend",
   "migration",
   "family",
@@ -73,6 +74,7 @@ enrich_richness_summary <- function(rsum, spp_db, name_col = "sci_name") {
   # Coerce types explicitly for consistent list-column storage
   type_map <- list(
     endemic              = as.logical,
+    is_endemic_ebird      = as.logical,
     is_boreal            = as.logical,
     range_area_km2       = as.numeric,
     category             = as.character,
@@ -111,6 +113,7 @@ enrich_richness_summary <- function(rsum, spp_db, name_col = "sci_name") {
       trend_list      = if ("population_trend"    %in% names(long)) list(population_trend)    else list(NA),
       range_km2_list  = if ("range_area_km2"      %in% names(long)) list(range_area_km2)      else list(NA),
       endemic_list    = if ("endemic"             %in% names(long)) list(endemic)             else list(NA),
+      endemic_ebird_list      = if ("is_endemic_ebird"      %in% names(long)) list(is_endemic_ebird)      else list(NA),
       boreal_list     = if ("is_boreal"           %in% names(long)) list(is_boreal)           else list(NA),
       .groups = "drop"
     )

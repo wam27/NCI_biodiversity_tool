@@ -144,9 +144,10 @@ metrics <- compute_metrics(
 # RANGES — STEP 5: SAVE (drop list-columns — do not serialise to parquet)
 # ─────────────────────────────────────────────────────────────────────────────
 list_cols <- c("sci_names_list", "comm_name_list", "category_list",
-               "family_list", "family_eng_list", "order_list",
-               "migration_list", "trend_list", "range_km2_list",
-               "endemic_list")
+               "family_list",    "family_eng_list", "order_list",
+               "migration_list", "trend_list",      "range_km2_list",
+               "endemic_list",   "boreal_list",
+               "endemic_ebird_list")
 
 metrics_save <- metrics |> dplyr::select(-any_of(list_cols))
 
@@ -186,7 +187,7 @@ occ_spp_slim <- occ_mcepb_full |>
     order,
     category,
     endemic,
-    countries,
+    #countries,
     migration,
     population_trend
     # range_area_km2 intentionally omitted — not available for occurrences
@@ -202,6 +203,10 @@ occ_spp_slim <- occ_mcepb_full |>
     is_boreal = sci_name %in% boreal_migrants,
     endemic = as.logical(endemic)
   )
+
+occ_spp_slim <- occ_spp_slim |>
+  dplyr::left_join(endemic_summary, by = "sci_name") |>
+  dplyr::mutate(is_endemic_ebird = tidyr::replace_na(is_endemic_ebird, FALSE))
 
 arrow::write_parquet(
   occ_spp_slim,

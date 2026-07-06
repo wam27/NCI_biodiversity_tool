@@ -19,6 +19,7 @@
 setwd("Z:/NCI_2026")
 
 require(stringr)
+require(stringi)
 require(dplyr)
 require(data.table)
 library(arrow)
@@ -29,6 +30,51 @@ source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics_v3.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/enrich_richness_summary_v3.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_intersections_v3.R")
 source("Scripts/Git/NCI_biodiversity_tool/base/birds/points_multi_V2.R")
+
+
+
+species_1 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Colombia.csv", stringsAsFactors = FALSE, encoding = 'latin1')
+species_2 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Ecuador.csv", stringsAsFactors = FALSE, encoding = 'latin1')
+species_3 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Peru.csv", stringsAsFactors = FALSE, encoding = 'latin1')
+species_4 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Bolivia.csv", stringsAsFactors = FALSE, encoding = 'latin1')
+species_5 <- read.csv("Data/Lists/List of Birds/eBird/eBird_Mexico.csv", stringsAsFactors = FALSE, encoding = 'latin1')
+
+country_tables <- list(
+  Colombia = species_1,
+  Ecuador  = species_2,
+  Peru     = species_3,
+  Bolivia  = species_4,
+  Mexico   = species_5
+)
+
+# ── Flag rows containing any "endemic*" variant (accent-insensitive) ─────────
+flag_endemic <- function(df, country_name) {
+  df |>
+    transmute(
+      sci_name = sci_name,
+      obs_clean = stri_trans_general(as.character(observations), "Latin-ASCII"),
+      endemic_flag = grepl("endemic", obs_clean, ignore.case = TRUE),
+      country = country_name
+    )
+}
+
+flagged_list <- purrr::imap(country_tables, flag_endemic)
+all_flags <- bind_rows(flagged_list)
+
+# ── Check what text actually matched — verify before trusting the flag ───────
+all_flags |> filter(endemic_flag) |> distinct(obs_clean)
+
+# ── Collapse to one row per species: endemic if flagged in ANY country table ─
+endemic_summary <- all_flags |>
+  group_by(sci_name) |>
+  summarise(
+    is_endemic_ebird = any(endemic_flag),
+    endemic_countries = paste(unique(country[endemic_flag]), collapse = "; "),
+    .groups = "drop"
+  )
+
+cat("Species flagged endemic (eBird/Birds of the World source):",
+    sum(endemic_summary$is_endemic_ebird), "\n")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. LOAD SPATIAL LAYERS
@@ -138,13 +184,19 @@ cat("─────────────────────────
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. BUILD AND SAVE SPP_SLIM
 # ─────────────────────────────────────────────────────────────────────────────
-spp_slim <- HBW_ALL_MCEPB_FULL3 |>
-  distinct(sci_name, .keep_all = TRUE) |>
-  dplyr::select(
-    sci_name, comm_name, family, family_english_name,
-    order, category, endemic, range_area_km2,
-    migration, population_trend
-  ) |>
+# Fix: endemic flag must use any(endemic) across duplicate rows per species.
+# distinct(sci_name, .keep_all = TRUE) keeps the first row, which may have
+# endemic = FALSE while a later row has TRUE — losing 35 endemic species.
+HBW_clean <- HBW_ALL_MCEPB_FULL3[, !duplicated(names(HBW_ALL_MCEPB_FULL3))]
+
+endemic_correct <- HBW_dt[, .(endemic = any(endemic, na.rm = TRUE)), by = sci_name]
+
+spp_slim <- HBW_clean |>
+  dplyr::distinct(sci_name, .keep_all = TRUE) |>
+  dplyr::select(sci_name, comm_name, family, family_english_name,
+                order, category, range_area_km2,
+                migration, population_trend) |>
+  merge(endemic_correct, by = "sci_name") |>
   mutate(
     iucn_group = case_when(
       category %in% c("CR","EN","VU") ~ "Threatened",
@@ -163,6 +215,15 @@ cat("spp_slim saved: ", nrow(spp_slim), " species, ",
     ncol(spp_slim), " cols, ",
     sum(spp_slim$is_boreal), " flagged is_boreal\n", sep = "")
 
+
+
+# ── Join onto spp_slim ────────────────────────────────────────────────────────
+spp_slim <- spp_slim |>
+  left_join(endemic_summary, by = "sci_name") |>
+  mutate(is_endemic_ebird = tidyr::replace_na(is_endemic_ebird, FALSE))
+
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. RANGES — SPATIAL INTERSECTION
 # ─────────────────────────────────────────────────────────────────────────────
@@ -173,12 +234,14 @@ ranges <- vect(
   layer = "all_species"
 )
 
+
 # Filter to extant native breeding/non-breeding ranges only
 ranges_n <- ranges[
   ranges$origin   == 1 &
   ranges$presence == 1 &
   ranges$seasonal <= 3,
 ]
+
 
 out  <- RANGES_MULTI(
   ranges   = ranges_n,
@@ -214,6 +277,9 @@ compute_intersections(
   )
 )
 
+
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 8. RANGES — COMPUTE ALL METRICS
 # ─────────────────────────────────────────────────────────────────────────────
@@ -230,7 +296,8 @@ metrics <- compute_metrics(
 list_cols <- c("sci_names_list", "comm_name_list", "category_list",
                "family_list",    "family_eng_list", "order_list",
                "migration_list", "trend_list",      "range_km2_list",
-               "endemic_list",   "boreal_list")     # boreal_list dropped too
+               "endemic_list",   "boreal_list",
+               "endemic_ebird_list")
 
 metrics_save <- metrics |> dplyr::select(-any_of(list_cols))
 
@@ -285,6 +352,12 @@ occ_spp_slim <- occ_mcepb_full |>
     endemic   = as.logical(endemic)
   )
 
+
+# ── Same join for occ_spp_slim ────────────────────────────────────────────────
+occ_spp_slim <- occ_spp_slim |>
+  dplyr::left_join(endemic_summary, by = "sci_name") |>
+  dplyr::mutate(is_endemic_ebird = tidyr::replace_na(is_endemic_ebird, FALSE))
+
 arrow::write_parquet(
   occ_spp_slim,
   "Data/Occurrences/eBird/eBird_AOI/occ_spp_slim.parquet"
@@ -292,6 +365,7 @@ arrow::write_parquet(
 cat("occ_spp_slim saved: ", nrow(occ_spp_slim), " species, ",
     ncol(occ_spp_slim), " cols, ",
     sum(occ_spp_slim$is_boreal), " flagged is_boreal\n", sep = "")
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 12. OCCURRENCES — SPATIAL INTERSECTION
