@@ -216,6 +216,12 @@ spp_slim <- spp_slim |>
   left_join(endemic_summary, by = "sci_name") |>
   mutate(is_endemic_ebird = tidyr::replace_na(is_endemic_ebird, FALSE))
 
+# Only count endemics for NCI countries — species endemic to
+# non-NCI countries (BR, AR, PA, etc.) are not NCI's responsibility
+nci_countries <- c("CO", "EC", "PE", "BO", "MX")
+spp_slim <- spp_slim |>
+  mutate(endemic = endemic & countries %in% nci_countries)
+
 arrow::write_parquet(spp_slim, "Data/Lists/List of Birds/spp_slim.parquet")
 cat("spp_slim saved: ", nrow(spp_slim), " species, ",
     ncol(spp_slim), " cols, ",
