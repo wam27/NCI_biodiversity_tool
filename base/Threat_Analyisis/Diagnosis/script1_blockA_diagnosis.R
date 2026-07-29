@@ -533,3 +533,203 @@ cat(sprintf("  %s\n", file.path(OUTPUT_DIR, "fig3_nci_size_histogram.png")))
 cat(sprintf("  %s\n", file.path(OUTPUT_DIR, "fig4_nci_size_dotplot.png")))
 
 cat("\nNEXT: Review outputs. Then confirm to proceed with Script 2 (sampling).\n")
+
+
+
+# ============================================================================
+# ZONE MAP v3 — Coloured legend + area list on right side
+# WDPA restricted to state-managed national parks (IUCN Cat Ib/II/IV)
+# ============================================================================
+library(tidyverse)
+library(sf)
+library(janitor)
+library(stringi)
+library(ggrepel)
+library(patchwork)
+sf::sf_use_s2(FALSE)
+NCI_SHP  <- "Data/Protected_Areas/NCI_CA/202510_NCI_UdC.shp"
+WDPA_SHP <- "Data/Protected_Areas/WDPA/WDPA_MCEPB.shp"
+AOI_SHP  <- "Data/Protected_Areas/Programas/Supermosaicos/PA_AOI_threat.shp"
+EA_CRS   <- "+proj=aea +lat_1=-5 +lat_2=2 +lat_0=-1.5 +lon_0=-78 +datum=WGS84"
+COL_NCI    <- "#2d8a4e"
+COL_WDPA   <- "#4a7dc4"
+COL_UNPROT <- "#c8a96e"
+COL_AOI    <- "#333333"
+# ── Load and prepare layers ──────────────────────────────────────────────────
+aoi <- st_read(AOI_SHP, quiet = TRUE) |>
+  st_zm(drop = TRUE) |> st_make_valid() |>
+  st_transform(EA_CRS) |>
+  st_union() |> st_make_valid() |> st_sf(geometry = _)
+nci_full <- st_read(NCI_SHP, quiet = TRUE) |>
+  clean_names() |> st_zm(drop = TRUE) |> st_make_valid() |>
+  st_transform(EA_CRS) |>
+  mutate(nombre_1 = stri_trans_general(nombre_1, "Latin-ASCII") |> trimws())
+nci_aoi <- suppressWarnings(st_intersection(nci_full, aoi)) |>
+  st_make_valid() |>
+  filter(!st_is_empty(geometry)) |>
+  mutate(area_km2_clipped = as.numeric(st_area(geometry)) / 1e6)
+nci_union <- st_union(nci_aoi) |> st_make_valid()
+
+# WDPA — load WITHOUT clean_names to preserve DESIG_TYPE, IUCN_CAT columns
+wdpa_raw <- st_read(WDPA_SHP, quiet = TRUE) |>
+  st_zm(drop = TRUE) |> st_make_valid() |>
+  st_transform(EA_CRS)
+wdpa_aoi <- suppressWarnings(st_intersection(wdpa_raw, aoi)) |>
+  st_make_valid() |>
+  filter(!st_is_empty(geometry)) |>
+  mutate(area_km2_clip = as.numeric(st_area(geometry)) / 1e6)
+
+# Filter to strict state-managed areas only (Cat Ib/II/IV, national designation)
+wdpa_strict <- wdpa_aoi |>
+  filter(DESIG_TYPE == "National",
+         IUCN_CAT %in% c("Ia", "Ib", "II", "III", "IV"))
+
+cat(sprintf("WDPA: %d total polygons -> %d strict national (Cat Ib/II/IV)\n",
+            nrow(wdpa_aoi), nrow(wdpa_strict)))
+
+# WDPA zone = strict only, minus NCI overlap
+wdpa_zone <- tryCatch(
+  st_difference(st_union(wdpa_strict) |> st_make_valid(), nci_union) |>
+    st_make_valid(),
+  error = function(e) st_union(wdpa_strict) |> st_make_valid()
+)
+wdpa_zone_sf <- st_sf(zone = "WDPA", geometry = st_geometry(wdpa_zone)) |>
+  st_set_crs(st_crs(aoi))
+
+# Unprotected = AOI - NCI - all WDPA (including community, for land accounting)
+all_wdpa_union <- st_union(wdpa_aoi) |> st_make_valid()
+all_protected <- st_union(nci_union, all_wdpa_union) |> st_make_valid()
+unprot_zone <- st_difference(aoi, all_protected) |> st_make_valid()
+unprot_sf <- st_sf(zone = "Unprotected", geometry = st_geometry(unprot_zone)) |>
+  st_set_crs(st_crs(aoi))
+
+aoi_wgs     <- st_transform(aoi, 4326)
+nci_aoi_wgs <- st_transform(nci_aoi, 4326)
+wdpa_wgs    <- st_transform(wdpa_zone_sf, 4326)
+unprot_wgs  <- st_transform(unprot_sf, 4326)
+aoi_area    <- as.numeric(st_area(aoi)) / 1e6
+nci_area    <- as.numeric(st_area(nci_union)) / 1e6
+wdpa_area   <- as.numeric(st_area(wdpa_zone)) / 1e6
+unprot_area <- as.numeric(st_area(unprot_zone)) / 1e6
+# ── Prepare labels ───────────────────────────────────────────────────────────
+nci_labels <- nci_aoi_wgs |>
+  filter(area_km2_clipped > 200) |>
+  arrange(desc(area_km2_clipped)) |>
+  mutate(zone_type = "NCI", area_name = nombre_1,
+         area_km2 = round(area_km2_clipped, 0))
+
+# WDPA labels — from strict areas only, using NAME column
+wdpa_labels <- wdpa_strict |>
+  filter(area_km2_clip > 50) |>
+  arrange(desc(area_km2_clip)) |>
+  st_transform(4326) |>
+  mutate(zone_type = "WDPA",
+         area_name = NAME,
+         area_km2 = round(area_km2_clip, 0))
+
+all_labels <- bind_rows(
+  nci_labels  |> select(zone_type, area_name, area_km2, geometry),
+  wdpa_labels |> select(zone_type, area_name, area_km2, geometry)
+) |>
+  mutate(map_id = seq_len(n()), map_label = as.character(map_id),
+         centroid = st_centroid(geometry),
+         x = st_coordinates(centroid)[, 1],
+         y = st_coordinates(centroid)[, 2])
+label_coords <- all_labels |> st_drop_geometry()
+# ── Build the MAP panel (left) ───────────────────────────────────────────────
+fig_map <- ggplot() +
+  geom_sf(data = unprot_wgs, fill = COL_UNPROT, color = NA, alpha = 0.7) +
+  geom_sf(data = wdpa_wgs, fill = COL_WDPA, color = "white",
+          linewidth = 0.15, alpha = 0.75) +
+  geom_sf(data = nci_aoi_wgs, fill = COL_NCI, color = "white",
+          linewidth = 0.2, alpha = 0.85) +
+  geom_sf(data = aoi_wgs, fill = NA, color = COL_AOI, linewidth = 0.6) +
+  geom_point(data = label_coords, aes(x = x, y = y),
+             shape = 21, size = 2.5, fill = "white",
+             color = "#333333", stroke = 0.6) +
+  geom_label_repel(
+    data = label_coords, aes(x = x, y = y, label = map_label),
+    size = 2.8, fontface = "bold", color = "#1a1a2e", fill = "white",
+    label.size = 0.3, label.padding = unit(0.15, "lines"),
+    box.padding = unit(0.4, "lines"), point.padding = unit(0.25, "lines"),
+    segment.color = "#333333", segment.size = 0.4,
+    min.segment.length = 0.2, max.overlaps = 30, force = 2, seed = 42
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title    = element_text(face = "bold", size = 13),
+    plot.subtitle = element_text(size = 8.5, color = "grey40"),
+    panel.grid    = element_line(color = "grey90", linewidth = 0.3),
+    axis.title    = element_blank(),
+    plot.margin   = margin(t = 5, r = 2, b = 5, l = 5)
+  ) +
+  labs(
+    title = "Study Area \u2014 NCI, WDPA (State-Managed), and Unprotected Land",
+    subtitle = sprintf("AOI: %.0f km\u00b2", aoi_area)
+  )
+# ── Build the LEGEND panel (right side) ──────────────────────────────────────
+nci_items  <- label_coords |> filter(zone_type == "NCI") |> arrange(map_id)
+wdpa_items <- label_coords |> filter(zone_type == "WDPA") |> arrange(map_id)
+n_nci  <- nrow(nci_items)
+n_wdpa <- nrow(wdpa_items)
+total_lines <- 1 + n_nci + 2 + n_wdpa + 2 + 1 + 2
+y_max <- total_lines + 2
+legend_panel <- ggplot() +
+  xlim(0, 10) + ylim(0, y_max) +
+  theme_void() +
+  theme(plot.margin = margin(t = 30, r = 10, b = 10, l = 5))
+y_pos <- y_max - 1
+# ── NCI header ──
+legend_panel <- legend_panel +
+  annotate("rect", xmin = 0.1, xmax = 0.55, ymin = y_pos - 0.2, ymax = y_pos + 0.2,
+           fill = COL_NCI) +
+  annotate("text", x = 0.75, y = y_pos, hjust = 0, vjust = 0.5,
+           label = sprintf("NCI conservation areas (%.0f km\u00b2, %.1f%%)",
+                           nci_area, nci_area / aoi_area * 100),
+           size = 3.2, fontface = "bold", color = "#1a1a2e")
+for (i in seq_len(n_nci)) {
+  y_pos <- y_pos - 0.75
+  entry <- sprintf("[%d]  %s  (%d km\u00b2)",
+                   nci_items$map_id[i], nci_items$area_name[i], nci_items$area_km2[i])
+  legend_panel <- legend_panel +
+    annotate("text", x = 0.4, y = y_pos, hjust = 0, vjust = 0.5,
+             label = entry, size = 2.4, color = "grey30")
+}
+# ── WDPA header ──
+y_pos <- y_pos - 1.2
+legend_panel <- legend_panel +
+  annotate("rect", xmin = 0.1, xmax = 0.55, ymin = y_pos - 0.2, ymax = y_pos + 0.2,
+           fill = COL_WDPA) +
+  annotate("text", x = 0.75, y = y_pos, hjust = 0, vjust = 0.5,
+           label = sprintf("WDPA state-managed, Cat Ib/II/IV (%.0f km\u00b2, %.1f%%)",
+                           wdpa_area, wdpa_area / aoi_area * 100),
+           size = 3.2, fontface = "bold", color = "#1a1a2e")
+for (i in seq_len(n_wdpa)) {
+  y_pos <- y_pos - 0.75
+  entry <- sprintf("[%d]  %s  (%d km\u00b2)",
+                   wdpa_items$map_id[i], wdpa_items$area_name[i], wdpa_items$area_km2[i])
+  legend_panel <- legend_panel +
+    annotate("text", x = 0.4, y = y_pos, hjust = 0, vjust = 0.5,
+             label = entry, size = 2.4, color = "grey30")
+}
+# ── Unprotected header ──
+y_pos <- y_pos - 1.2
+legend_panel <- legend_panel +
+  annotate("rect", xmin = 0.1, xmax = 0.55, ymin = y_pos - 0.2, ymax = y_pos + 0.2,
+           fill = COL_UNPROT) +
+  annotate("text", x = 0.75, y = y_pos, hjust = 0, vjust = 0.5,
+           label = sprintf("Unprotected (%.0f km\u00b2, %.1f%%)",
+                           unprot_area, unprot_area / aoi_area * 100),
+           size = 3.2, fontface = "bold", color = "#1a1a2e")
+# ── Footnote ──
+y_pos <- y_pos - 1.2
+legend_panel <- legend_panel +
+  annotate("text", x = 0.1, y = y_pos, hjust = 0, vjust = 0.5,
+           label = "NCI takes priority over WDPA where boundaries overlap.\nCommunity-managed WDPA areas (Cat VI) excluded.",
+           size = 2.2, color = "grey50", fontface = "italic", lineheight = 1.2)
+# ── Combine map + legend ─────────────────────────────────────────────────────
+fig_combined <- fig_map + legend_panel +
+  plot_layout(widths = c(3, 2))
+ggsave("Output/Threat_Analysis_v2/Diagnosis/fig1_zone_map_v3.png",
+       fig_combined, width = 14, height = 9, dpi = 200, bg = "white")
+cat("\u2713 fig1_zone_map_v2.png saved\n")
