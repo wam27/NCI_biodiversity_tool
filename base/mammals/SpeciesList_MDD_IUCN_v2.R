@@ -23,7 +23,7 @@ library(rredlist)
 library(tictoc)
 library(stringr)
 
-setwd("D:/Projects2026/NCI_2026/")
+setwd("Z:/NCI_2026")
 
 ####
 #### 1. LOAD DATA ####
@@ -34,10 +34,12 @@ Global_Ranges1 <- vect("Data/Ranges/MAMMALS_IUCN/MAMMALS_PART1.shp")
 Global_Ranges2 <- vect("Data/Ranges/MAMMALS_IUCN/MAMMALS_PART2.shp")
 
 Global_Ranges_Total <- rbind(Global_Ranges1,Global_Ranges2)
+
 Global_Ranges_Total_df<- values(Global_Ranges_Total)
 
 #MDD Ranges
 MAMMALS_ranges<-vect("Data/Ranges/MAMMALS_MDD/MDD_ALL_spatial.gpkg")
+
 MAMMALS_ranges_df<- values(MAMMALS_ranges)
 MAMMALS_ranges_df<- MAMMALS_ranges_df%>%
   distinct(sciname)
@@ -213,7 +215,7 @@ MAMMALS_in_CA_list_final$category <- str_extract(MAMMALS_in_CA_list_final$catego
 
 #Elevation from IUCN rredlist R package
 
-get_elevation <- dget("Scripts/base/get_elevation_iucn_v1.R")
+get_elevation <- dget("Scripts/Git/NCI_biodiversity_tool/base/get_elevation_iucn_v1.R")
 
 
 # Inicializar todas las columnas nuevas primero
