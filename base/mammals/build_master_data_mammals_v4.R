@@ -175,6 +175,7 @@ say("   Backbone: %s species | %d migratory (from seasonal codes) | %d families"
     format(nrow(iucn_backbone), big.mark = ","),
     sum(iucn_backbone$is_migratory), n_distinct(iucn_backbone$family))
 
+gc() 
 
 # =============================================================================
 # 3. MDD  (richness reporting + common names only)
@@ -249,6 +250,7 @@ comm_lookup <- bind_rows(
   filter(!is.na(comm_name), comm_name != "") |>
   distinct(sci_name, .keep_all = TRUE)
 
+gc()
 
 # =============================================================================
 # 5. GLOBAL RANGE AREA  (cached) — feeds WEGE and range-restriction
@@ -302,6 +304,7 @@ iucn_detail <- iucn_fetch_species(
 # Which fields are actually usable? Read this before trusting any new metric.
 iucn_coverage_report(iucn_detail)
 
+gc()
 
 # =============================================================================
 # 7. ENGLISH FAMILY NAMES, TRAITS, EDGE2 (optional)
@@ -369,6 +372,8 @@ if (!is.na(CFG$edge2_file) && file.exists(CFG$edge2_file)) {
   say("   >>> EDGE2 re-enabled: check the column detection before trusting it.")
 } else say("   EDGE2: off (CFG$edge2_file is NA)")
 
+
+gc()
 
 # =============================================================================
 # 8. BUILD spp_slim  (bird-compatible column contract)
@@ -549,6 +554,7 @@ eco_area <- if ("spp_list" %in% names(metrics))
 if (!is.null(eco_area))
   say("    %s area x layer rows", format(nrow(eco_area), big.mark = ","))
 
+gc()
 
 # =============================================================================
 # 10. MDD RICHNESS PASS + ASSESSMENT GAP
@@ -611,6 +617,7 @@ say("    Assessment gap in NCI layers: %d never assessed, %d Data Deficient",
     sum(gap_species$gap_type != "Data Deficient"),
     sum(gap_species$gap_type == "Data Deficient"))
 
+gc()
 
 # =============================================================================
 # 11. MERGE AND SAVE
@@ -649,6 +656,7 @@ say("\n11. Metrics saved: %s (%d rows, %d cols)", out_parquet,
     nrow(metrics_save), ncol(metrics_save))
 say("    Columns: %s", paste(names(metrics_save), collapse = ", "))
 
+gc()
 
 # =============================================================================
 # 12. REPORTS

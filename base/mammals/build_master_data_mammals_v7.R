@@ -1,0 +1,1024 @@
+# =============================================================================
+# build_master_data_mammals_v4.R
+# NCI Biodiversity Tool — MAMMAL Master Data Pipeline  (RANGE DATA ONLY)
+# =============================================================================
+# ARCHITECTURE
+#   IUCN Red List = ANALYTICAL BACKBONE
+#     range polygons  -> richness, range area, WEGE, spatial intersections
+#     rredlist API    -> category, endemism, elevation, threats, actions,
+#                        use & trade, population trend, assessment currency
+#   MDD = REPORTING ONLY
+#     a second richness figure (sensitivity band) + the assessment gap
+#
+#   Occurrences (GBIF) are NOT handled here — separate script.
+#
+# WHAT CHANGED FROM v6  (both found by reading the v6 output, not by a crash)
+#   1. PRESENCE FILTER (in iucn_fetch_v5.R). "Possibly Extinct" locations were
+#      being stripped, so CR species flagged Possibly Extinct came back with
+#      n_countries = 0 and no endemism — Melanomys zunigae, Peromyscus
+#      mekisturus, Tylomys bullaris. The most threatened species in the dataset
+#      were the ones being dropped. Now retained; Extinct Post-1500 still is not.
+#   2. MARINE DROP SIDE EFFECTS. Removing 113 marine species from IUCN but not
+#      from MDD broke two things:
+#        a) mdd_stub_full looked up categories in the POST-drop spp_slim, so
+#           marine species returned category = NA and were counted as "never
+#           assessed" — the assessment gap jumped 258 -> 299 spuriously.
+#           Now joined against spp_slim_all (pre-drop).
+#        b) richness_delta compared IUCN-without-marine to MDD-with-marine, so
+#           the "taxonomic inflation" figure was part whales. The same species
+#           are now stripped from the MDD summary.
+#
+# WHAT CHANGED FROM v5  (both found by diagnostics on the v5 run)
+#   1. MIGRATION STRINGS. compute_metrics_v3.R (line 298) matches Title Case:
+#      c("Full Migrant","Altitudinal Migrant","Nomadic"). v5 emitted lowercase,
+#      so all 22 migratory species failed and n_migratory was 0 in EVERY layer
+#      despite 21 of 22 being present. IUCN already returns Title Case; v5 was
+#      lowercasing for no reason. A hard check now stops the run if this recurs.
+#   2. MARINE FILTER. The v5 filter was a silent no-op: this shapefile has a
+#      `marine` field but NO `terrestial` field, so F_ter was NA and the
+#      fallback made the test always FALSE. It printed "Dropping strictly
+#      marine: 0 polygons" and looked fine while leaving 120 marine species
+#      (17 families) in, up to 57 per layer. Now in section 8b, using IUCN
+#      `systems` rather than the flag — because a flag or family test would
+#      drop Trichechus inunguis, the freshwater Amazonian Manatee.
+#   3. Sources iucn_fetch_v5.R (sub-national country-code fix, ~103 endemics).
+#
+# WHAT CHANGED FROM v4  (all five found by the first full run)
+#   1. CRITICAL — WEGE was computed from BIRD intersections. compute_intersections
+#      skips layers whose per-layer output already exists, so the mammal run
+#      reused bird files. v5 stashes the whole bird directory, computes into a
+#      clean one, and then VERIFIES that >=95% of species in the intersections
+#      file are mammal threatened taxa before computing WEGE. Hard stop if not.
+#   2. movement_patterns IS populated (9.2%, 116 spp) and uses the bird
+#      vocabulary. It is now the PRIMARY migration source; seasonal codes are
+#      the fallback. Seasonal alone found 2 migrants in 5,881; this finds 21
+#      and distinguishes altitudinal and nomadic.
+#   3. The MDD "19.5% coverage" warning was a false alarm — MDD_ALL_spatial.gpkg
+#      is already clipped to MCEPB. Replaced with a real regional-subset check.
+#   4. Endemism disagreements (106 species, 91.5% agreement) are now written to
+#      mammal_endemism_disagreements.csv instead of only warned about.
+#   5. The MDD RANGES_MULTI pass (29 min) is cached.
+#
+# WHAT CHANGED FROM v3
+#   - Section 6 (SPATIAL ENDEMISM) DELETED. Endemism now comes from the IUCN
+#     assessment's own country list, filtered to Native + Extant. This removes
+#     the dependency on national boundary quality that was the single biggest
+#     caveat in every previous version, matches how the bird pipeline works,
+#     and cuts ~20 min of terra::intersect.
+#   - Section 8 replaced by two calls into iucn_fetch_v3.R. Per-species fields
+#     go from 5 to ~40 at the SAME API cost, and the class-level index means
+#     category/criteria/year arrive for every mammal at no per-species cost.
+#   - EDGE2 defaulted OFF (set edge2_file to re-enable; all blocks are inert).
+#   - New area-level metrics: threat profile, conservation actions needed,
+#     hunting pressure, forest dependence, assessment currency.
+#
+# MIGRATION — READ THIS
+#   IUCN's movement_patterns IS populated for mammals (9.2% of region species)
+#   and uses the same Title Case vocabulary as the bird pipeline, so
+#   n_migratory / n_full_migrant / n_altitudinal_migrant / n_nomadic all work.
+#   Range-polygon `seasonal` codes are the fallback. n_boreal stays 0 — that
+#   concept has no mammal equivalent, so hide only that one in mod_endemic.R.
+#   NOTE: species with no movement data default to "Not a Migrant", so
+#   n_migratory is a FLOOR, not a census.
+#
+# RUNTIME
+#   First run  : ~45 min (index ~5 min, detail fetch ~20 min, ranges ~15 min)
+#   Later runs : ~15 min (index and detail both cached)
+# =============================================================================
+
+setwd("Z:/NCI_2026")
+
+require(stringr); require(stringi); require(dplyr); require(tidyr)
+require(purrr);  require(tibble);  require(data.table)
+library(arrow);  library(terra);   library(tictoc)
+
+# --- Shared helpers, reused UNCHANGED from the bird pipeline -----------------
+source("Scripts/Git/NCI_biodiversity_tool/base/complete_scripts/multi_ranges_fun6.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_metrics_v3.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/enrich_richness_summary_v3.R")
+source("Scripts/Git/NCI_biodiversity_tool/base/birds/compute_intersections_v3.R")
+
+# --- IUCN API module (validated against rredlist 1.1.1 / API 2026-1) --------
+source("Scripts/Git/NCI_biodiversity_tool/base/mammals/iucn_fetch_v5.R")
+
+
+# =============================================================================
+# 0. CONFIGURATION — the only block you should need to edit
+# =============================================================================
+CFG <- list(
+  iucn_part1   = "Data/Ranges/MAMMALS_IUCN/MAMMALS_PART1.shp",
+  iucn_part2   = "Data/Ranges/MAMMALS_IUCN/MAMMALS_PART2.shp",
+  mdd_ranges   = "Data/Ranges/MAMMALS_MDD/MDD_ALL_spatial.gpkg",
+  mdd_list     = "Data/Lists/List of Mammals/MDD/MDD_v2.3_6836species.csv",
+
+  out_list_dir  = "Data/Lists/List of Mammals",
+  out_range_dir = "Data/Ranges/MAMMALS_IUCN/output_ranges",
+  cache_dir     = "Data/Lists/List of Mammals/cache",
+
+  traits_file  = NA_character_,   # COMBINE / EltonTraits — optional
+  edge2_file   = NA_character_,   # EDGE2 OFF. Set a path to re-enable.
+  edge2_sheet  = 1,
+  edge2_topn   = 100,
+
+  nci_countries        = c("CO", "EC", "PE", "BO", "MX"),
+  drop_marine          = TRUE,
+  api_sleep            = 0.6,     # seconds between rl_assessment() calls
+  assessment_stale_yrs = 10,      # older than this = "outdated"
+  force_recompute      = FALSE
+)
+
+for (d in c(CFG$out_list_dir, CFG$out_range_dir, CFG$cache_dir,
+            file.path(CFG$out_range_dir, "intersections")))
+  dir.create(d, recursive = TRUE, showWarnings = FALSE)
+
+say <- function(...) cat(sprintf(...), "\n", sep = "")
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+say("\n============================================================")
+say(" NCI MAMMAL PIPELINE v7 (ranges) — %s", format(Sys.time(), "%Y-%m-%d %H:%M"))
+say("============================================================")
+
+gc()
+
+# =============================================================================
+# 1. AOI LAYERS
+# =============================================================================
+AOI1 <- vect("Data/CountryBoundaries/MCEPB_clean.gpkg")
+AOI2 <- vect("Data/Protected_Areas/NCI_CA/202510_NCI_UdC_clean.gpkg")
+AOI3 <- vect("Data/Protected_Areas/Programas/Programas_clean.gpkg")
+AOI4 <- vect("Data/Protected_Areas/Potenciales/Potenciales_2026_2030_clean.gpkg")
+AOI5 <- vect("Data/Protected_Areas/WDPA/WDPA_MCEPB_clean.gpkg")
+AOI6 <- vect("Data/Protected_Areas/KBAsGlobal_2025_September_02/KBAsMCEPB_2025_clean.gpkg")
+
+layers <- list(country = AOI1, pa = AOI2, programs = AOI3,
+               potenciales = AOI4, wdpa = AOI5, kba = AOI6)
+say("\n1. AOI layers loaded (%d)", length(layers))
+
+
+# =============================================================================
+# 2. IUCN RANGE POLYGONS
+# =============================================================================
+pick_field <- function(v, candidates, required = TRUE, label = NULL) {
+  nm <- names(v); hit <- candidates[tolower(candidates) %in% tolower(nm)]
+  if (length(hit) == 0) {
+    if (required) stop(sprintf("Field not found for '%s'. Tried: %s.\nAvailable: %s",
+                               label %||% candidates[1], paste(candidates, collapse = ", "),
+                               paste(nm, collapse = ", ")))
+    return(NA_character_)
+  }
+  nm[tolower(nm) == tolower(hit[1])][1]
+}
+
+say("\n2. Loading IUCN mammal ranges (several minutes)...")
+tic("IUCN load")
+r1 <- vect(CFG$iucn_part1); r2 <- vect(CFG$iucn_part2)
+iucn_ranges <- rbind(r1, r2); rm(r1, r2); gc()
+toc()
+say("   Polygons: %s", format(nrow(iucn_ranges), big.mark = ","))
+
+F_sci  <- pick_field(iucn_ranges, c("sci_name","binomial"),      TRUE,  "scientific name")
+F_cat  <- pick_field(iucn_ranges, c("category"),                 TRUE,  "category")
+F_fam  <- pick_field(iucn_ranges, c("family"),                   TRUE,  "family")
+F_ord  <- pick_field(iucn_ranges, c("order_","order","orderr"),  TRUE,  "order")
+F_pres <- pick_field(iucn_ranges, c("presence"),                 TRUE,  "presence")
+F_orig <- pick_field(iucn_ranges, c("origin"),                   TRUE,  "origin")
+F_seas <- pick_field(iucn_ranges, c("seasonal"),                 TRUE,  "seasonal")
+F_mar  <- pick_field(iucn_ranges, c("marine"),                   FALSE, "marine")
+F_ter  <- pick_field(iucn_ranges, c("terrestial","terrestrial"), FALSE, "terrestrial")
+
+ok <- iucn_ranges[[F_orig]][,1] == 1 & iucn_ranges[[F_pres]][,1] == 1 &
+      iucn_ranges[[F_seas]][,1] <= 3
+ok[is.na(ok)] <- FALSE
+iucn_n <- iucn_ranges[ok, ]
+say("   After extant/native/seasonal filter: %s polygons, %s species",
+    format(nrow(iucn_n), big.mark = ","),
+    format(length(unique(iucn_n[[F_sci]][,1])), big.mark = ","))
+
+# v6: THE MARINE DROP HAS MOVED TO SECTION 8b.
+# The v5 version here was a silent no-op. This shapefile has a `marine` field
+# but NO `terrestial` field, so F_ter was NA and the fallback
+# `ter <- rep(TRUE, ...)` made `mar & !ter` always FALSE. It reported
+# "Dropping strictly marine: 0 polygons" and looked like a clean pass while
+# leaving 120 marine species across 17 families in the dataset.
+# The filter now runs after the API fetch so it can use `systems`, which is the
+# only field that can tell a Humpback Whale from the Amazonian Manatee.
+
+# --- Species backbone from the shapefile attribute table --------------------
+# MIGRATION: seasonal 1 = resident, 2 = breeding, 3 = non-breeding. Any
+# non-resident polygon => migratory. This is the ONLY migration signal
+# available for mammals (IUCN's movement_patterns field is empty for them).
+# v6: the shapefile `marine` flag is carried through as a FALLBACK only, for
+# species with no API systems data. See section 8b for why it is not the
+# primary test.
+marine_cols <- c(F_sci, F_cat, F_fam, F_ord, F_seas)
+if (!is.na(F_mar)) marine_cols <- c(marine_cols, F_mar)
+
+iucn_backbone <- as.data.frame(iucn_n[, marine_cols]) |>
+  setNames(c("sci_name","category_shp","family","order","seasonal",
+             if (!is.na(F_mar)) "marine_shp_raw" else NULL)) |>
+  { \(d) if (!"marine_shp_raw" %in% names(d)) dplyr::mutate(d, marine_shp_raw = "false") else d }() |>
+  mutate(sci_name     = stri_trans_general(trimws(sci_name), "Latin-ASCII"),
+         family       = str_to_title(trimws(family)),
+         order        = str_to_title(trimws(order)),
+         category_shp = toupper(trimws(category_shp))) |>
+  group_by(sci_name) |>
+  summarise(category_shp = first(na.omit(category_shp)),
+            family       = first(na.omit(family)),
+            order        = first(na.omit(order)),
+            is_migratory = any(seasonal %in% c(2, 3), na.rm = TRUE),
+            marine_shp   = any(tolower(trimws(marine_shp_raw)) %in%
+                               c("true","t","yes","1"), na.rm = TRUE),
+            .groups = "drop")
+
+say("   Backbone: %s species | %d migratory (from seasonal codes) | %d families",
+    format(nrow(iucn_backbone), big.mark = ","),
+    sum(iucn_backbone$is_migratory), n_distinct(iucn_backbone$family))
+
+gc()
+
+# =============================================================================
+# 3. MDD  (richness reporting + common names only)
+# =============================================================================
+say("\n3. Loading MDD...")
+mdd_ranges <- vect(CFG$mdd_ranges)
+M_sci <- pick_field(mdd_ranges, c("sciname","sci_name","binomial"), TRUE, "MDD name")
+mdd_ranges$sci_name <- stri_trans_general(
+  gsub("_", " ", trimws(as.character(mdd_ranges[[M_sci]][,1]))), "Latin-ASCII")
+
+mdd_list <- read.csv(CFG$mdd_list, encoding = "UTF-8", stringsAsFactors = FALSE)
+names(mdd_list) <- tolower(names(mdd_list))
+col_or_na <- function(df, nm)
+  if (nm %in% names(df)) as.character(df[[nm]]) else rep(NA_character_, nrow(df))
+
+mdd_checklist <- tibble(
+    sci_name  = stri_trans_general(gsub("_"," ",trimws(col_or_na(mdd_list,"sciname"))), "Latin-ASCII"),
+    family    = str_to_title(col_or_na(mdd_list, "family")),
+    order     = str_to_title(col_or_na(mdd_list, "order")),
+    comm_name = col_or_na(mdd_list, "maincommonname")) |>
+  filter(!is.na(sci_name), sci_name != "") |>
+  distinct(sci_name, .keep_all = TRUE)
+
+mdd_spatial_names <- unique(mdd_ranges$sci_name)
+in_checklist <- length(intersect(mdd_spatial_names, mdd_checklist$sci_name))
+say("   MDD global checklist : %s species", format(nrow(mdd_checklist), big.mark = ","))
+say("   MDD polygon file     : %s species (%s matched to the checklist)",
+    format(length(mdd_spatial_names), big.mark = ","),
+    format(in_checklist, big.mark = ","))
+
+# v5: the v4 warning compared a REGIONAL polygon file against a GLOBAL
+# checklist and cried undercount. MDD_ALL_spatial.gpkg is already clipped to
+# MCEPB (1,430 spp, and RANGES_MULTI finds all 1,430 in the country layer).
+# That is fine — both sources get intersected with the same layers anyway —
+# but the ratio is not a coverage statistic. The real check happens after the
+# MDD RANGES_MULTI pass in section 10.
+if (length(mdd_spatial_names) < 0.5 * nrow(mdd_checklist))
+  say("   NOTE: the polygon file holds far fewer species than the global\n         checklist — it is almost certainly a REGIONAL SUBSET, not the\n         global Marsh et al. dataset. Confirmed in section 10.")
+
+
+# =============================================================================
+# 4. MDD <-> IUCN CROSSWALK
+# =============================================================================
+normalize_common <- function(x)
+  x |> stri_trans_general("Latin-ASCII") |> str_to_lower() |>
+    str_replace_all("[^a-z ]", " ") |> str_squish()
+
+iucn_names <- iucn_backbone$sci_name
+
+comm_dict <- iucn_backbone |> select(sci_name) |>
+  inner_join(mdd_checklist |> select(sci_name, comm_name), by = "sci_name") |>
+  mutate(comm_norm = normalize_common(comm_name)) |>
+  filter(!is.na(comm_norm), comm_norm != "") |>
+  distinct(comm_norm, .keep_all = TRUE) |>
+  select(comm_norm, sci_name_iucn = sci_name)
+
+xwalk <- tibble(sci_name_mdd = mdd_spatial_names) |>
+  left_join(mdd_checklist |> select(sci_name_mdd = sci_name, comm_name, family, order),
+            by = "sci_name_mdd") |>
+  mutate(exact = sci_name_mdd %in% iucn_names,
+         comm_norm = normalize_common(comm_name)) |>
+  left_join(comm_dict, by = "comm_norm") |>
+  mutate(sci_name_iucn = if_else(exact, sci_name_mdd, sci_name_iucn),
+         match_type = case_when(exact ~ "exact_name",
+                                !is.na(sci_name_iucn) ~ "common_name",
+                                TRUE ~ "mdd_only")) |>
+  select(sci_name_mdd, sci_name_iucn, comm_name, family, order, match_type)
+
+say("\n4. MDD -> IUCN crosswalk:")
+print(as.data.frame(count(xwalk, match_type, name = "n_species")))
+say("   IUCN species with no MDD polygon: %s",
+    format(length(setdiff(iucn_names, na.omit(xwalk$sci_name_iucn))), big.mark = ","))
+write.csv(xwalk, file.path(CFG$out_list_dir, "mammal_taxonomy_reconciliation.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+
+comm_lookup <- bind_rows(
+    mdd_checklist |> select(sci_name, comm_name),
+    xwalk |> filter(!is.na(sci_name_iucn)) |> select(sci_name = sci_name_iucn, comm_name)) |>
+  filter(!is.na(comm_name), comm_name != "") |>
+  distinct(sci_name, .keep_all = TRUE)
+
+gc()
+
+# =============================================================================
+# 5. GLOBAL RANGE AREA  (cached) — feeds WEGE and range-restriction
+# =============================================================================
+area_cache <- file.path(CFG$cache_dir, "mammal_global_range_area.parquet")
+if (!file.exists(area_cache) || CFG$force_recompute) {
+  say("\n5. Computing global range areas (SLOW — first run only)...")
+  tic("global areas")
+  a  <- terra::expanse(iucn_n, unit = "km", transform = TRUE)
+  nm <- stri_trans_general(trimws(as.character(iucn_n[[F_sci]][,1])), "Latin-ASCII")
+  area_iucn <- data.frame(sci_name = nm, area_km2 = a) |>
+    group_by(sci_name) |>
+    summarise(range_area_km2 = sum(area_km2, na.rm = TRUE), .groups = "drop")
+  arrow::write_parquet(area_iucn, area_cache); toc()
+} else {
+  say("\n5. Global range areas from cache")
+  area_iucn <- arrow::read_parquet(area_cache)
+}
+say("   Median global range %s km2 | %d species < 50,000 km2",
+    format(round(median(area_iucn$range_area_km2, na.rm = TRUE)), big.mark = ","),
+    sum(area_iucn$range_area_km2 < 50000, na.rm = TRUE))
+
+
+# =============================================================================
+# 6. IUCN ASSESSMENT DATA  (replaces BOTH the old API loop AND spatial endemism)
+# =============================================================================
+# STAGE 1 — one paginated pass gives category / criteria / year / assessment_id
+#           for EVERY mammal, at no per-species cost.
+# STAGE 2 — one rl_assessment() call per species that occurs in the study
+#           region, giving countries, threats, habitats, actions, use & trade.
+# -----------------------------------------------------------------------------
+say("\n6. IUCN assessment data")
+
+iucn_index <- iucn_build_index(
+  class_name = "Mammalia",
+  cache_file = file.path(CFG$cache_dir, "iucn_mammal_index.parquet"),
+  force      = CFG$force_recompute)
+
+region_species <- unique(stri_trans_general(trimws(as.character(
+  terra::intersect(iucn_n, AOI1)[[F_sci]][,1])), "Latin-ASCII"))
+say("   Species intersecting the study region: %s",
+    format(length(region_species), big.mark = ","))
+
+iucn_detail <- iucn_fetch_species(
+  sci_names  = region_species,
+  index      = iucn_index,
+  cache_file = file.path(CFG$cache_dir, "iucn_detail_cache.rds"),
+  sleep      = CFG$api_sleep,
+  force      = CFG$force_recompute)
+
+# Which fields are actually usable? Read this before trusting any new metric.
+iucn_coverage_report(iucn_detail)
+
+gc()
+
+# =============================================================================
+# 7. ENGLISH FAMILY NAMES, TRAITS, EDGE2 (optional)
+# =============================================================================
+FAM_EN <- c(
+  Didelphidae="Opossums", Caenolestidae="Shrew opossums",
+  Myrmecophagidae="Anteaters", Cyclopedidae="Silky anteaters",
+  Bradypodidae="Three-toed sloths", Choloepodidae="Two-toed sloths",
+  Megalonychidae="Two-toed sloths", Dasypodidae="Long-nosed armadillos",
+  Chlamyphoridae="Armadillos", Cebidae="Capuchin and squirrel monkeys",
+  Aotidae="Night monkeys", Pitheciidae="Titis, sakis and uakaris",
+  Atelidae="Howler and spider monkeys", Callitrichidae="Marmosets and tamarins",
+  Sciuridae="Squirrels", Cricetidae="New World rats and mice",
+  Muridae="Old World rats and mice", Heteromyidae="Pocket mice",
+  Geomyidae="Pocket gophers", Castoridae="Beavers",
+  Erethizontidae="New World porcupines", Caviidae="Cavies and capybaras",
+  Dasyproctidae="Agoutis and acouchis", Cuniculidae="Pacas",
+  Chinchillidae="Chinchillas and viscachas", Abrocomidae="Chinchilla rats",
+  Echimyidae="Spiny rats", Octodontidae="Degus", Ctenomyidae="Tuco-tucos",
+  Dinomyidae="Pacarana", Capromyidae="Hutias", Leporidae="Rabbits and hares",
+  Soricidae="Shrews", Talpidae="Moles", Emballonuridae="Sac-winged bats",
+  Noctilionidae="Bulldog bats", Mormoopidae="Ghost-faced bats",
+  Phyllostomidae="Leaf-nosed bats", Furipteridae="Smoky bats",
+  Thyropteridae="Disk-winged bats", Natalidae="Funnel-eared bats",
+  Molossidae="Free-tailed bats", Vespertilionidae="Vesper bats",
+  Felidae="Cats", Canidae="Dogs and foxes", Ursidae="Bears",
+  Procyonidae="Raccoons and coatis", Mustelidae="Weasels and otters",
+  Mephitidae="Skunks", Otariidae="Eared seals", Phocidae="True seals",
+  Tapiridae="Tapirs", Tayassuidae="Peccaries", Cervidae="Deer",
+  Camelidae="Camels and llamas", Bovidae="Cattle and antelope",
+  Suidae="Pigs", Equidae="Horses", Antilocapridae="Pronghorn",
+  Trichechidae="Manatees", Delphinidae="Dolphins", Iniidae="River dolphins",
+  Physeteridae="Sperm whales", Balaenopteridae="Rorquals", Ziphiidae="Beaked whales")
+
+add_family_en <- function(df)
+  df |> mutate(family_english_name = unname(FAM_EN[family]),
+               family_english_name = if_else(is.na(family_english_name), family,
+                                             family_english_name))
+
+traits <- NULL
+if (!is.na(CFG$traits_file) && file.exists(CFG$traits_file)) {
+  traits <- read.csv(CFG$traits_file, stringsAsFactors = FALSE) |>
+    mutate(sci_name = stri_trans_general(gsub("_"," ",trimws(sci_name)), "Latin-ASCII")) |>
+    select(sci_name, body_mass_g, trophic_level) |> distinct(sci_name, .keep_all = TRUE)
+  say("\n7. Traits loaded: %s species", format(nrow(traits), big.mark = ","))
+} else say("\n7. No trait table — body mass / trophic metrics skipped.")
+
+add_traits <- function(df) {
+  if (is.null(traits))
+    df |> mutate(body_mass_g = NA_real_, trophic_level = NA_character_,
+                 is_large_mammal = FALSE, is_frugivore = FALSE)
+  else df |> left_join(traits, by = "sci_name") |>
+    mutate(is_large_mammal = !is.na(body_mass_g) & body_mass_g >= 10000,
+           is_frugivore    = !is.na(trophic_level) &
+                             grepl("herb|frug|plant", trophic_level, ignore.case = TRUE))
+}
+
+# EDGE2 is OFF by default (CFG$edge2_file = NA). To re-enable, download S1 Data
+# from https://doi.org/10.1371/journal.pbio.3001991 and set the path.
+edge2 <- NULL
+if (!is.na(CFG$edge2_file) && file.exists(CFG$edge2_file)) {
+  if (!requireNamespace("readxl", quietly = TRUE)) stop("install.packages('readxl')")
+  er <- as.data.frame(readxl::read_excel(CFG$edge2_file, sheet = CFG$edge2_sheet))
+  say("   EDGE2 file loaded, columns: %s", paste(names(er), collapse = " | "))
+  say("   >>> EDGE2 re-enabled: check the column detection before trusting it.")
+} else say("   EDGE2: off (CFG$edge2_file is NA)")
+
+gc()
+
+# =============================================================================
+# 8. BUILD spp_slim  (bird-compatible column contract)
+# =============================================================================
+# Bird contract: sci_name, comm_name, family, family_english_name, order,
+#   category, countries, range_area_km2, migration, population_trend, endemic,
+#   iucn_group, is_boreal, is_endemic_ebird
+#
+# CATEGORY PRECEDENCE: detail fetch > class index > shapefile.
+#   The shapefile is frozen at its release date; the API is live.
+# ENDEMISM: n_countries == 1 after filtering locations to Native + Extant,
+#   cross-checked against IUCN's own per-location is_endemic flag.
+# `countries` holds the SINGLE country code when endemic (bird semantics);
+#   `countries_all` holds the full list.
+# -----------------------------------------------------------------------------
+this_year <- as.integer(format(Sys.Date(), "%Y"))
+
+spp_slim <- iucn_backbone |>
+  left_join(comm_lookup, by = "sci_name") |>
+  left_join(area_iucn,   by = "sci_name") |>
+  left_join(iucn_index |> select(sci_name, cat_index = category,
+                                 criteria, year_idx = year_published,
+                                 possibly_extinct),
+            by = "sci_name") |>
+  left_join(iucn_detail |> select(-any_of(c("criteria","possibly_extinct"))),
+            by = "sci_name") |>
+  add_family_en() |>
+  add_traits() |>
+  mutate(
+    category = coalesce(na_if(category, ""), na_if(cat_index, ""), na_if(category_shp, "")),
+    category = case_when(category == "LR/LC" ~ "LC",
+                         category %in% c("LR/NT","LR/CD") ~ "NT",
+                         TRUE ~ category),
+    category = if_else(is.na(category), "NE", category),
+    iucn_group = case_when(
+      category %in% c("CR","EN","VU") ~ "Threatened",
+      category == "NT"                ~ "Near Threatened",
+      category == "LC"                ~ "Least Concern",
+      category == "DD"                ~ "Data Deficient",
+      TRUE                            ~ "Unknown"),
+
+    # ---- endemism (from the assessment, not from geometry) -----------------
+    countries_all = countries,
+    countries     = if_else(n_countries %in% 1L, countries_all, NA_character_),
+    endemic       = !is.na(countries) & countries %in% CFG$nci_countries,
+
+    # ---- migration -----------------------------------------------------------
+    # v5: IUCN's movement_patterns is PRIMARY. It is populated for only ~9% of
+    # species, but where present it is authoritative AND uses the same
+    # vocabulary as the bird pipeline, so n_full_migrant / n_altitudinal_migrant
+    # / n_nomadic all work. The range-polygon `seasonal` codes are the fallback
+    # (they found only 2 migrants in 5,881 species; movement_patterns finds 21
+    # and distinguishes altitudinal and nomadic, which seasonal cannot).
+    # NOTE: "no data" defaults to "not a migrant". Absence of evidence is not
+    # evidence of residency — treat n_migratory as a FLOOR.
+    # !!! v6: TITLE CASE IS REQUIRED !!!
+    # compute_metrics_v3.R line 298 matches:
+    #   x %in% c("Full Migrant", "Altitudinal Migrant", "Nomadic")
+    # v5 emitted lowercase, so ALL 22 migratory species failed the match and
+    # n_migratory / n_full_migrant / n_altitudinal_migrant / n_nomadic were 0
+    # in every layer. IUCN's movement_patterns already returns Title Case —
+    # v5 was lowercasing it for no reason. Pass it straight through.
+    migration = case_when(
+      movement_patterns %in% c("Full Migrant", "Altitudinal Migrant",
+                               "Nomadic", "Not a Migrant") ~ movement_patterns,
+      is_migratory %in% TRUE                                ~ "Full Migrant",
+      TRUE                                                  ~ "Not a Migrant"),
+    migration_source = case_when(
+      movement_patterns %in% c("Full Migrant","Altitudinal Migrant",
+                               "Nomadic","Not a Migrant") ~ "IUCN movement_patterns",
+      movement_patterns %in% "Unknown"                     ~ "IUCN: unknown",
+      is_migratory %in% TRUE                               ~ "range seasonal codes",
+      TRUE                                                 ~ "no data (assumed resident)"),
+    is_boreal = FALSE,
+    is_endemic_ebird = endemic,     # deliberate no-op: keeps global.R unchanged
+
+    range_area_km2   = as.numeric(range_area_km2),
+    population_trend = if_else(is.na(population_trend) | population_trend == "",
+                               "Unknown", population_trend),
+    comm_name = if_else(is.na(comm_name) | comm_name == "", sci_name, comm_name),
+
+    # ---- assessment currency ------------------------------------------------
+    year_published = coalesce(year_published, year_idx),
+    assessment_age = this_year - year_published,
+    is_outdated    = !is.na(assessment_age) & assessment_age > CFG$assessment_stale_yrs,
+
+    # ---- normalise the logical flags so sums never hit NA -------------------
+    across(c(starts_with("thr_"), starts_with("needs_"), starts_with("used_"),
+             starts_with("use_"), is_forest_dependent, possibly_extinct),
+           ~ replace_na(as.logical(.x), FALSE))
+  )
+
+# --- endemism cross-check ---------------------------------------------------
+xchk <- spp_slim |> filter(!is.na(endemic_iucn_flag), !is.na(endemic_iucn)) |>
+  summarise(n = n(), agree = sum(endemic_iucn == endemic_iucn_flag))
+say("\n8. Endemism cross-check: %d of %d species agree (%.1f%%)",
+    xchk$agree, xchk$n, 100 * xchk$agree / max(xchk$n, 1))
+
+# v5: write the disagreements out instead of only warning. The usual cause is
+# a species whose populations elsewhere are Extinct Post-1500 — our Native +
+# Extant filter reads that as single-country, IUCN does not call it endemic.
+# Inspect before deciding which definition to publish.
+endem_disagree <- spp_slim |>
+  filter(!is.na(endemic_iucn_flag), !is.na(endemic_iucn),
+         endemic_iucn != endemic_iucn_flag) |>
+  transmute(sci_name, comm_name, family, category,
+            n_countries, countries_all,
+            our_endemic = endemic_iucn, iucn_flag = endemic_iucn_flag) |>
+  arrange(desc(our_endemic), family, sci_name)
+
+write.csv(endem_disagree,
+          file.path(CFG$out_list_dir, "mammal_endemism_disagreements.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+say("   Disagreements written: %d species -> mammal_endemism_disagreements.csv",
+    nrow(endem_disagree))
+if (nrow(endem_disagree) > 0) {
+  say("   Direction: %d we call endemic / IUCN does not | %d the reverse",
+      sum(endem_disagree$our_endemic), sum(!endem_disagree$our_endemic))
+  print(as.data.frame(head(endem_disagree, 8)))
+}
+
+# --- migration source breakdown ---------------------------------------------
+say("\n   Migration assignment:")
+print(as.data.frame(count(spp_slim, migration, migration_source, name = "n") |>
+                      arrange(desc(n))))
+
+spp_slim <- spp_slim |>
+  select(sci_name, comm_name, family, family_english_name, order, category,
+         countries, range_area_km2, migration, population_trend,
+         endemic, iucn_group, is_boreal, is_endemic_ebird,
+         countries_all, n_countries, movement_patterns, migration_source,
+         criteria, year_published, assessment_age,
+         is_outdated, possibly_extinct,
+         min_elev, max_elev, systems, eoo_km2, aoo_km2, generation_length,
+         n_habitats, is_forest_dependent,
+         n_threats, threat_max_impact,
+         thr_development, thr_agriculture, thr_energy_mining, thr_transport,
+         thr_hunting, thr_logging, thr_disturbance, thr_natsys_mod,
+         thr_invasive, thr_pollution, thr_climate,
+         needs_site_protection, needs_habitat_protect, needs_any_protection,
+         needs_harvest_mgmt, needs_species_mgmt, needs_law_policy,
+         used_food, used_medicine, used_pets, used_any, use_international,
+         body_mass_g, trophic_level, is_large_mammal, is_frugivore,
+         marine_shp)
+
+gc()
+
+# =============================================================================
+# 8b. MARINE EXCLUSION  (moved here from section 2, and actually working)
+# =============================================================================
+# WHY THIS IS NOT A SIMPLE FLAG TEST
+#   Filtering on the shapefile `marine` flag — or on family — would drop
+#   Trichechus inunguis, the AMAZONIAN MANATEE: family Trichechidae, present in
+#   the NCI protected-area layer, and a strictly FRESHWATER Amazonian species.
+#   Dropping it would be a worse error than keeping the whales.
+#
+#   IUCN `systems` (99.8% populated) is the only field that separates them:
+#     Megaptera novaeangliae  systems = Marine                  -> DROP
+#     Trichechus inunguis     systems = Freshwater              -> KEEP
+#     Trichechus manatus      systems = Marine; Freshwater      -> KEEP
+#
+#   Rule: drop ONLY if systems mentions Marine and mentions neither
+#   Terrestrial nor Freshwater. Species with no API data fall back to the
+#   shapefile flag.
+# -----------------------------------------------------------------------------
+# spp_slim BEFORE the marine drop. Section 10 needs it: the MDD crosswalk looks
+# up IUCN categories here, and if it used the post-drop table every marine
+# species would come back category = NA and be mislabelled "never assessed"
+# (that inflated the assessment gap from 258 to 299 in v6).
+spp_slim_all <- spp_slim
+drop_spp <- character(0)
+
+if (CFG$drop_marine) {
+  say("\n8b. Marine exclusion (systems-based)...")
+
+  sys_txt <- spp_slim$systems
+  marine_only <- !is.na(sys_txt) &
+                  grepl("marine", sys_txt, ignore.case = TRUE) &
+                  !grepl("terrestrial|freshwater|inland", sys_txt, ignore.case = TRUE)
+
+  # Fallback for species the API had no systems data for
+  fallback <- is.na(sys_txt) & spp_slim$marine_shp %in% TRUE
+
+  drop_spp <- spp_slim$sci_name[marine_only | fallback]
+
+  say("    By IUCN systems : %d species are Marine-only", sum(marine_only))
+  say("    By shapefile flag (no API data): %d species", sum(fallback))
+  say("    Total to drop   : %d species", length(drop_spp))
+
+  kept_marine_fam <- spp_slim |>
+    filter(!sci_name %in% drop_spp,
+           family %in% c("Trichechidae","Otariidae","Phocidae","Mustelidae")) |>
+    select(sci_name, comm_name, family, systems)
+  if (nrow(kept_marine_fam)) {
+    say("    Aquatic-family species KEPT because they use freshwater or land:")
+    print(as.data.frame(head(kept_marine_fam, 10)))
+  }
+
+  # Apply to the species table
+  n_before <- nrow(spp_slim)
+  spp_slim <- spp_slim |> filter(!sci_name %in% drop_spp)
+
+  # Apply to the range polygons — this is what actually changes richness
+  rng_names <- stri_trans_general(trimws(as.character(iucn_n[[F_sci]][,1])), "Latin-ASCII")
+  keep_poly <- !(rng_names %in% drop_spp)
+  p_before  <- nrow(iucn_n)
+  iucn_n    <- iucn_n[keep_poly, ]
+
+  say("    spp_slim: %s -> %s species | polygons: %s -> %s",
+      format(n_before, big.mark = ","), format(nrow(spp_slim), big.mark = ","),
+      format(p_before, big.mark = ","), format(nrow(iucn_n), big.mark = ","))
+} else {
+  say("\n8b. Marine exclusion OFF (CFG$drop_marine = FALSE)")
+}
+
+spp_slim <- spp_slim |> select(-marine_shp)
+arrow::write_parquet(spp_slim, file.path(CFG$out_list_dir, "mam_spp_slim.parquet"))
+
+say("   spp_slim: %s species | %d threatened | %d endemic",
+    format(nrow(spp_slim), big.mark = ","),
+    sum(spp_slim$iucn_group == "Threatened"), sum(spp_slim$endemic))
+say("   Migration: %d Full | %d Altitudinal | %d Nomadic",
+    sum(spp_slim$migration == "Full Migrant"),
+    sum(spp_slim$migration == "Altitudinal Migrant"),
+    sum(spp_slim$migration == "Nomadic"))
+say("   %d need site protection | %d hunted for food | %d outdated assessments",
+    sum(spp_slim$needs_site_protection), sum(spp_slim$used_food),
+    sum(spp_slim$is_outdated, na.rm = TRUE))
+
+gc()
+
+# =============================================================================
+# 9. RANGES — INTERSECTION, ENRICH, WEGE, METRICS
+# =============================================================================
+# !!! CRITICAL FIX IN v5 !!!
+# compute_intersections_v3.R writes to a HARD-CODED bird directory AND skips
+# any layer whose per-layer output already exists ("[SKIP] pa — output exists").
+# In v4 that meant the mammal run silently reused the BIRD per-layer files and
+# every mammal WEGE value was bird-derived. The tell was in the log:
+#     STEP 4 ... Unique species: 233   while mammal threatened = 207
+# You cannot get 233 species out of 207.
+#
+# Fix: stash the ENTIRE bird intersections directory out of the way, let the
+# mammal run compute into a clean empty directory, move the results to the
+# mammal folder, then restore the bird directory. Wrapped so the bird data is
+# put back even if the mammal step errors.
+#
+# BETTER LONG-TERM FIX: give compute_intersections_v3.R an `outdir` argument
+# and a `force` argument, then delete this whole block.
+# -----------------------------------------------------------------------------
+BIRD_INT_DIR  <- "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/intersections"
+BIRD_INT_STASH<- paste0(BIRD_INT_DIR, "_STASHED_BIRDS")
+MAM_INT_DIR   <- file.path(CFG$out_range_dir, "intersections")
+MAM_INTERSECT <- file.path(MAM_INT_DIR, "intersections_all_layers.csv")
+
+say("\n9. Spatial intersection...")
+tic("RANGES_MULTI")
+out_iucn <- RANGES_MULTI(
+  ranges   = iucn_n,
+  spp_name = stri_trans_general(trimws(as.character(iucn_n[[F_sci]][,1])), "Latin-ASCII"),
+  layers   = layers)
+rsum <- out_iucn$richness_summary
+toc()
+
+rsum_enriched <- enrich_richness_summary(rsum = rsum, spp_db = spp_slim)
+
+# ---- stash birds, compute mammals clean, restore birds ----------------------
+if (dir.exists(BIRD_INT_STASH))
+  stop(paste0("A previous run left a stash at:\n  ", BIRD_INT_STASH,
+              "\nRestore it manually (rename back to 'intersections') before rerunning."))
+
+stashed <- FALSE
+if (dir.exists(BIRD_INT_DIR)) {
+  ok_move <- file.rename(BIRD_INT_DIR, BIRD_INT_STASH)
+  if (!ok_move) stop("Could not stash the bird intersections directory.")
+  stashed <- TRUE
+  say("   Bird intersections stashed -> %s", basename(BIRD_INT_STASH))
+}
+dir.create(BIRD_INT_DIR, recursive = TRUE, showWarnings = FALSE)
+
+restore_birds <- function() {
+  if (!stashed) return(invisible())
+  unlink(BIRD_INT_DIR, recursive = TRUE)
+  file.rename(BIRD_INT_STASH, BIRD_INT_DIR)
+  say("   Bird intersections restored.")
+}
+
+tryCatch({
+  say("   Computing MAMMAL intersections into a clean directory...")
+  compute_intersections(rsum_enriched = rsum_enriched, ranges = iucn_n,
+                        layers = list(pa = AOI2, programs = AOI3, potenciales = AOI4,
+                                      wdpa = AOI5, kba = AOI6))
+  dir.create(MAM_INT_DIR, recursive = TRUE, showWarnings = FALSE)
+  produced <- list.files(BIRD_INT_DIR, full.names = TRUE)
+  if (length(produced) == 0) stop("compute_intersections() produced no files.")
+  file.copy(produced, MAM_INT_DIR, overwrite = TRUE)
+  say("   Moved %d mammal intersection file(s) to %s", length(produced), MAM_INT_DIR)
+}, finally = restore_birds())
+
+# ---- verify the intersections really are mammals ---------------------------
+if (!file.exists(MAM_INTERSECT)) {
+  cand <- list.files(MAM_INT_DIR, pattern = "all_layers.*\\.csv$", full.names = TRUE)
+  if (length(cand)) MAM_INTERSECT <- cand[1] else
+    stop("No combined intersections file found in ", MAM_INT_DIR)
+}
+isec_chk  <- data.table::fread(MAM_INTERSECT)
+names(isec_chk) <- tolower(names(isec_chk))
+spp_col   <- intersect(c("sci_name","species","binomial"), names(isec_chk))[1]
+mam_thr   <- spp_slim$sci_name[spp_slim$iucn_group == "Threatened"]
+if (!is.na(spp_col)) {
+  isec_spp <- unique(as.character(isec_chk[[spp_col]]))
+  pct_mam  <- 100 * sum(isec_spp %in% mam_thr) / max(length(isec_spp), 1)
+  say("   WEGE input check: %d species in file, %.1f%% are mammal threatened taxa",
+      length(isec_spp), pct_mam)
+  if (pct_mam < 95)
+    stop(sprintf(paste0("INTERSECTIONS ARE NOT MAMMALS (%.1f%% match).\n",
+         "This is the v4 contamination bug. Do not trust WEGE."), pct_mam))
+} else say("   [warn] Could not find a species column to verify intersections.")
+
+metrics <- compute_metrics(rsum_enriched, intersections_file = MAM_INTERSECT)
+
+# ---- migration sanity check (v5 shipped silent zeros here) ------------------
+n_mig_spp <- sum(spp_slim$migration %in% c("Full Migrant","Altitudinal Migrant","Nomadic"))
+n_mig_met <- sum(metrics$n_migratory, na.rm = TRUE)
+say("   Migration check: %d migratory species in spp_slim, n_migratory sums to %d",
+    n_mig_spp, n_mig_met)
+if (n_mig_spp > 0 && n_mig_met == 0)
+  stop(paste0("n_migratory is 0 despite ", n_mig_spp, " migratory species.\n",
+              "compute_metrics_v3.R matches Title Case: 'Full Migrant',\n",
+              "'Altitudinal Migrant', 'Nomadic'. Check spp_slim$migration."))
+
+gc()
+
+# =============================================================================
+# 9b. AREA-LEVEL ECOLOGY  (threats, actions, use, currency)
+# =============================================================================
+# Generic aggregator: every column except sci_name is summed over the species
+# present in each area. Logicals become counts.
+# -----------------------------------------------------------------------------
+summarise_over_spp_list <- function(metrics_dt, lookup) {
+  val_cols <- setdiff(names(lookup), "sci_name")
+  pmap_dfr(list(metrics_dt$area_code, metrics_dt$layer, metrics_dt$spp_list),
+    function(ac, lyr, sl) {
+      spp <- trimws(unlist(strsplit(as.character(sl), ";\\s*")))
+      spp <- spp[nchar(spp) > 0]
+      sub <- lookup[lookup$sci_name %in% spp, val_cols, drop = FALSE]
+      sums <- if (nrow(sub) == 0) setNames(as.list(rep(0, length(val_cols))), val_cols)
+              else lapply(sub, function(v) sum(as.numeric(v), na.rm = TRUE))
+      as_tibble(c(list(area_code = ac, layer = lyr), sums))
+    })
+}
+
+eco_lookup <- spp_slim |>
+  transmute(sci_name,
+    n_threat_development  = thr_development,
+    n_threat_agriculture  = thr_agriculture,
+    n_threat_mining       = thr_energy_mining,
+    n_threat_transport    = thr_transport,
+    n_threat_hunting      = thr_hunting,
+    n_threat_logging      = thr_logging,
+    n_threat_disturbance  = thr_disturbance,
+    n_threat_invasive     = thr_invasive,
+    n_threat_pollution    = thr_pollution,
+    n_threat_climate      = thr_climate,
+    n_needs_protection    = needs_any_protection,
+    n_needs_site_protect  = needs_site_protection,
+    n_needs_harvest_mgmt  = needs_harvest_mgmt,
+    n_hunted              = used_food,
+    n_traded_intl         = use_international,
+    n_forest_dependent    = is_forest_dependent,
+    n_outdated_assessment = replace_na(is_outdated, FALSE),
+    n_data_deficient      = category == "DD",
+    n_possibly_extinct    = possibly_extinct)
+
+say("\n9b. Aggregating ecology to areas...")
+eco_area <- if ("spp_list" %in% names(metrics))
+  summarise_over_spp_list(metrics, eco_lookup) else NULL
+if (!is.null(eco_area))
+  say("    %s area x layer rows", format(nrow(eco_area), big.mark = ","))
+
+gc()
+
+# =============================================================================
+# 10. MDD RICHNESS PASS + ASSESSMENT GAP
+# =============================================================================
+say("\n10. MDD richness pass (reporting only)...")
+
+# NOTE the join uses spp_slim_all (PRE marine drop). Using the post-drop table
+# made every marine species look unassessed — see the comment in section 8b.
+mdd_stub_full <- tibble(sci_name = mdd_spatial_names) |>
+  left_join(mdd_checklist |> select(sci_name, comm_name, family, order), by = "sci_name") |>
+  left_join(xwalk |> select(sci_name = sci_name_mdd, sci_name_iucn, match_type),
+            by = "sci_name") |>
+  left_join(spp_slim_all |> select(sci_name_iucn = sci_name, category),
+            by = "sci_name_iucn") |>
+  mutate(
+    family    = str_to_title(replace_na(family, "Unknown")),
+    order     = str_to_title(replace_na(order,  "Unknown")),
+    comm_name = if_else(is.na(comm_name) | comm_name == "", sci_name, comm_name),
+    is_mdd_only = match_type == "mdd_only" | is.na(category),
+    is_dd       = !is.na(category) & category == "DD",
+    category    = replace_na(category, "NE"),
+    iucn_group = case_when(
+      category %in% c("CR","EN","VU") ~ "Threatened",
+      category == "NT" ~ "Near Threatened", category == "LC" ~ "Least Concern",
+      category == "DD" ~ "Data Deficient",  TRUE ~ "Unknown"),
+    endemic = FALSE, is_endemic_ebird = FALSE, is_boreal = FALSE,
+    migration = "Not a Migrant", population_trend = "Unknown") |>
+  add_family_en()
+
+mdd_stub <- mdd_stub_full |>
+  select(sci_name, comm_name, family, family_english_name, order, category,
+         endemic, migration, population_trend, iucn_group, is_boreal, is_endemic_ebird)
+
+gap_lookup <- mdd_stub_full |>
+  transmute(sci_name, n_mdd_only = is_mdd_only, n_mdd_dd = is_dd,
+            n_assessment_gap = is_mdd_only | is_dd)
+
+# v5: cached. The MDD pass took 1,724 s (29 min) in v4 while the IUCN pass
+# took 99 s — MDD has fewer species but far more complex polygons. Since MDD
+# is reporting-only and its inputs rarely change, cache the result.
+mdd_rsum_cache <- file.path(CFG$cache_dir, "mdd_richness_summary.parquet")
+if (!file.exists(mdd_rsum_cache) || CFG$force_recompute) {
+  tic("RANGES_MULTI MDD")
+  out_mdd  <- RANGES_MULTI(ranges = mdd_ranges, spp_name = mdd_ranges$sci_name,
+                           layers = layers)
+  rsum_mdd <- out_mdd$richness_summary
+  arrow::write_parquet(rsum_mdd, mdd_rsum_cache)
+  toc()
+
+  # Regional-subset confirmation: if every MDD species turns up in the country
+  # layer, the polygon file is clipped to MCEPB, not global.
+  n_country <- length(unique(trimws(unlist(strsplit(
+    paste(rsum_mdd$spp_list[rsum_mdd$layer == "country"], collapse = "; "), ";\\s*")))))
+  say("    MDD species in the country layer: %s of %s in the file",
+      format(n_country, big.mark = ","), format(length(mdd_spatial_names), big.mark = ","))
+  if (n_country >= 0.98 * length(mdd_spatial_names))
+    say("    CONFIRMED: MDD polygon file is a REGIONAL subset (already clipped).")
+} else {
+  say("    MDD richness summary from cache")
+  rsum_mdd <- arrow::read_parquet(mdd_rsum_cache)
+}
+
+# ---- keep the MDD side comparable with the IUCN side ------------------------
+# v6 dropped 113 marine species from IUCN but left them in MDD, so
+# richness_delta ("taxonomic inflation") was partly just whales. Strip the same
+# species from the MDD summary. Done by editing spp_list rather than re-running
+# RANGES_MULTI, which would cost 21 minutes for an identical result.
+# Only the crosswalk route is used: MDD-only taxa are recent rodent/bat splits,
+# not cetaceans, and a family-based rule would wrongly remove the freshwater
+# Amazonian Manatee.
+strip_species <- function(rsum, drop_vec) {
+  if (length(drop_vec) == 0) return(rsum)
+  spl  <- strsplit(as.character(rsum$spp_list), ";\\s*")
+  kept <- lapply(spl, function(x) {
+    x <- trimws(x); x[nchar(x) > 0 & !(x %in% drop_vec)]
+  })
+  rsum$spp_list <- vapply(kept, paste, character(1), collapse = "; ")
+  if ("richness" %in% names(rsum)) rsum$richness <- lengths(kept)
+  rsum
+}
+
+mdd_marine <- unique(xwalk$sci_name_mdd[xwalk$sci_name_iucn %in% drop_spp])
+mdd_marine <- mdd_marine[!is.na(mdd_marine)]
+say("    Marine species also removed from the MDD side: %d", length(mdd_marine))
+
+rsum_mdd  <- strip_species(rsum_mdd, mdd_marine)
+mdd_stub_full <- mdd_stub_full |> filter(!sci_name %in% mdd_marine)
+mdd_stub      <- mdd_stub      |> filter(!sci_name %in% mdd_marine)
+gap_lookup    <- gap_lookup    |> filter(!sci_name %in% mdd_marine)
+
+mdd_metrics <- compute_metrics(enrich_richness_summary(rsum = rsum_mdd, spp_db = mdd_stub))
+mdd_richness <- mdd_metrics |>
+  select(area_code, layer, richness_mdd = richness, n_threatened_mdd = n_threatened)
+
+gap_area <- if ("spp_list" %in% names(mdd_metrics))
+  summarise_over_spp_list(mdd_metrics, gap_lookup) else NULL
+
+region_mdd_spp <- unique(trimws(unlist(strsplit(
+  paste(mdd_metrics$spp_list, collapse = "; "), ";\\s*"))))
+region_mdd_spp <- region_mdd_spp[nchar(region_mdd_spp) > 0]
+
+gap_species <- mdd_stub_full |>
+  filter(sci_name %in% region_mdd_spp, is_mdd_only | is_dd) |>
+  transmute(sci_name, comm_name, family, family_english_name, order,
+            gap_type = if_else(is_mdd_only, "Never assessed (MDD-only taxon)", "Data Deficient")) |>
+  arrange(order, family, sci_name)
+
+write.csv(gap_species, file.path(CFG$out_list_dir, "mammal_assessment_gap_species.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+say("    Assessment gap in NCI layers: %d never assessed, %d Data Deficient",
+    sum(gap_species$gap_type != "Data Deficient"),
+    sum(gap_species$gap_type == "Data Deficient"))
+
+gc()
+
+# =============================================================================
+# 11. MERGE AND SAVE
+# =============================================================================
+list_cols <- c("sci_names_list","comm_name_list","category_list","family_list",
+               "family_eng_list","order_list","migration_list","trend_list",
+               "range_km2_list","endemic_list","boreal_list","endemic_ebird_list")
+
+metrics_save <- metrics |>
+  left_join(mdd_richness, by = c("area_code","layer")) |>
+  { \(x) if (!is.null(gap_area)) left_join(x, gap_area, by = c("area_code","layer")) else x }() |>
+  { \(x) if (!is.null(eco_area)) left_join(x, eco_area, by = c("area_code","layer")) else x }() |>
+  mutate(across(any_of(c("richness_mdd","n_threatened_mdd","n_mdd_only","n_mdd_dd",
+                         "n_assessment_gap", grep("^n_threat_|^n_needs_|^n_hunted|^n_traded|^n_forest|^n_outdated|^n_data_def|^n_possibly",
+                                                  names(eco_lookup), value = TRUE))),
+                ~ replace_na(.x, 0)),
+         richness_delta = richness_mdd - richness,
+         pct_delta      = round(100 * richness_delta / pmax(richness, 1), 1),
+         richness_band  = paste0(pmin(richness, richness_mdd), "-",
+                                 pmax(richness, richness_mdd))) |>
+  select(-any_of(list_cols))
+
+# --- dominant threat label ---------------------------------------------------
+tcols <- grep("^n_threat_", names(metrics_save), value = TRUE)
+if (length(tcols)) {
+  m <- as.matrix(metrics_save[, tcols])
+  best <- max.col(m, ties.method = "first")
+  metrics_save$dominant_threat <- ifelse(rowSums(m) == 0, NA_character_,
+    sub("^n_threat_", "", tcols[best]))
+  metrics_save$dominant_threat_n <- ifelse(rowSums(m) == 0, 0L, m[cbind(seq_len(nrow(m)), best)])
+}
+
+out_parquet <- file.path(CFG$out_range_dir, "master_mammal_ranges_iucn.parquet")
+arrow::write_parquet(metrics_save, out_parquet)
+say("\n11. Metrics saved: %s (%d rows, %d cols)", out_parquet,
+    nrow(metrics_save), ncol(metrics_save))
+say("    Columns: %s", paste(names(metrics_save), collapse = ", "))
+
+gc()
+
+# =============================================================================
+# 12. REPORTS
+# =============================================================================
+band <- metrics_save |> filter(layer == "pa") |>
+  select(area_code, norm_name, richness, richness_mdd, richness_band,
+         richness_delta, pct_delta, n_threatened, n_endemic,
+         any_of(c("n_assessment_gap","n_mdd_only","n_mdd_dd",
+                  "n_needs_protection","n_needs_site_protect","n_hunted",
+                  "n_forest_dependent","n_outdated_assessment",
+                  "dominant_threat","dominant_threat_n","wege"))) |>
+  arrange(desc(richness))
+
+write.csv(band, file.path(CFG$out_list_dir, "mammal_area_report.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+
+say("\n12. Area report: %d NCI protected areas", nrow(band))
+say("    Median taxonomic inflation (MDD - IUCN): %+.0f spp (%+.1f%%)",
+    median(band$richness_delta, na.rm = TRUE), median(band$pct_delta, na.rm = TRUE))
+
+if ("n_needs_protection" %in% names(band)) {
+  say("\n--- CONSERVATION SIGNAL ---")
+  say("  Median species per area with site/habitat protection listed as a")
+  say("  conservation NEED: %.0f", median(band$n_needs_protection, na.rm = TRUE))
+  say("  Highest: %d (%s)", max(band$n_needs_protection, na.rm = TRUE),
+      band$norm_name[which.max(band$n_needs_protection)])
+  say("  NOTE: assessments with an empty actions list count as FALSE, so this")
+  say("  is a FLOOR. Phrase as 'listed as a need for at least N species here'.")
+}
+if ("dominant_threat" %in% names(band)) {
+  say("\n  Dominant threat across NCI protected areas:")
+  print(as.data.frame(count(filter(band, !is.na(dominant_threat)),
+                           dominant_threat, name = "n_areas") |> arrange(desc(n_areas))))
+}
+if ("n_assessment_gap" %in% names(band)) {
+  say("\n--- ASSESSMENT GAP ---")
+  say("  Median per area: %.0f species of unknown status",
+      median(band$n_assessment_gap, na.rm = TRUE))
+  say("  Network total  : %d never assessed + %d Data Deficient",
+      sum(gap_species$gap_type != "Data Deficient"),
+      sum(gap_species$gap_type == "Data Deficient"))
+}
+
+say("\n=== MAMMAL RANGE PIPELINE COMPLETE ===")
+say("Backbone   : IUCN (%s species)", format(nrow(spp_slim), big.mark = ","))
+say("Overlay    : MDD  (%s species with polygons)",
+    format(length(mdd_spatial_names), big.mark = ","))
+say("Next step  : GBIF occurrence pipeline (separate script)")
+say("Finished %s", format(Sys.time(), "%Y-%m-%d %H:%M"))
