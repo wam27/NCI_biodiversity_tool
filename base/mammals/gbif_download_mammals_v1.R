@@ -1,4 +1,3 @@
-
 # =============================================================================
 # gbif_download_mammals_v1.R
 # NCI Biodiversity Tool — request and retrieve GBIF mammal occurrences

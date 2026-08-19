@@ -212,11 +212,55 @@ if (file.exists(clean_cache) && !CFG$force_clean) {
 
   hr("4. LOADING AND CLEANING GBIF RECORDS")
 
-  zips <- list.files(CFG$gbif_dir, pattern = "\\.zip$", full.names = TRUE)
-  if (!length(zips)) stop("No GBIF zip found in ", CFG$gbif_dir)
+  # --- locate the archive ---------------------------------------------------
+  # occ_download_get() does not always honour its `path` argument; rgbif's
+  # default is the working directory. Search the likely places rather than
+  # assuming, and fall back to re-fetching from the saved key (GBIF keeps a
+  # prepared download available for six months).
+  find_gbif_zip <- function() {
+    dirs <- unique(c(CFG$gbif_dir, ".", getwd(), dirname(CFG$gbif_dir),
+                     "Data/Occurrences"))
+    dirs <- dirs[dir.exists(dirs)]
+    z <- unique(unlist(lapply(dirs, function(d)
+      list.files(d, pattern = "\\.zip$", full.names = TRUE, recursive = TRUE))))
+    # A GBIF download is named <key>.zip, e.g. 0004183-260713100355414.zip
+    gb <- grep("[0-9]{7}-[0-9]{12,}\\.zip$", basename(z))
+    if (length(gb)) z[gb] else z
+  }
+
+  zips <- find_gbif_zip()
+
+  if (!length(zips)) {
+    keyfile <- file.path(CFG$gbif_dir, "gbif_download_key.txt")
+    if (file.exists(keyfile)) {
+      dl_key <- trimws(readLines(keyfile)[1])
+      say("No archive on disk. Re-fetching from saved key: %s", dl_key)
+      say("(GBIF keeps prepared downloads for six months - no new request needed.)")
+      if (!requireNamespace("rgbif", quietly = TRUE))
+        stop("Package 'rgbif' is needed to re-fetch the download.")
+      zp_new <- rgbif::occ_download_get(dl_key, path = CFG$gbif_dir, overwrite = TRUE)
+      zips <- as.character(zp_new)
+    } else {
+      stop("No GBIF zip found, and no key file at ", keyfile,
+           "\nSearched: ", paste(unique(c(CFG$gbif_dir, ".", getwd())), collapse = ", "),
+           "\nRun list.files(getwd(), pattern = '\\\\.zip$', recursive = TRUE) to locate it.")
+    }
+  }
+
   zp <- zips[which.max(file.info(zips)$mtime)]
-  say("Archive: %s (%s)", basename(zp),
+  say("Archive: %s", normalizePath(zp, winslash = "/"))
+  say("Size   : %s",
       format(structure(file.info(zp)$size, class = "object_size"), units = "auto"))
+
+  # If it was found outside the intended folder, move it there so the next run
+  # finds it immediately.
+  target <- file.path(CFG$gbif_dir, basename(zp))
+  if (normalizePath(zp, winslash = "/") != normalizePath(target, winslash = "/", mustWork = FALSE)) {
+    if (file.copy(zp, target, overwrite = TRUE)) {
+      say("Copied into %s for future runs.", CFG$gbif_dir)
+      zp <- target
+    }
+  }
 
   inner <- unzip(zp, list = TRUE)
   csv_name <- inner$Name[grepl("\\.csv$", inner$Name)][1]
@@ -352,6 +396,7 @@ if (file.exists(clean_cache) && !CFG$force_clean) {
 
 
 # =============================================================================
+
 # 5. SPATIAL ASSIGNMENT TO AOI LAYERS
 # =============================================================================
 hr("5. ASSIGNING RECORDS TO AREAS")
