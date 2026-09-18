@@ -40,6 +40,7 @@ source("Scripts/Git/NCI_biodiversity_tool/base/birds/harmonize3.R")
 ####
 
 HBW_ALL <- vect("Data/Ranges/BIRDS_HBW_Birdlife/species/HBW_SPAT_MCEPB_3473.gpkg")      #Birds
+
 HBW_ALL_eq  <- project(HBW_ALL, "EPSG:6933")
 
 # 2. Compute polygon areas ONCE

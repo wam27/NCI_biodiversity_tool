@@ -25,7 +25,7 @@ library(geodata)
 
 # ── Configuration ────────────────────────────────────────────────────────────
 # Set your working directory — all relative paths resolve from here
-setwd("Z:/NCI_2026/Data/AOHs/Sample")
+setwd("Z:Contributions/Stuart/Contributed Papers/Sample")
 
 # ┌────────────────────────────────────────────────────────────────────────────┐
 # │ MODE SELECTION                                                            │
@@ -45,7 +45,7 @@ setwd("Z:/NCI_2026/Data/AOHs/Sample")
 # │   - Requires full EBD + full sampling files set via auk_set_ebd_path()    │
 # └────────────────────────────────────────────────────────────────────────────┘
 
-run_mode <- "batch"  # "single" or "batch"
+run_mode <- "single"  # "single" or "batch"
 
 # Single-species settings
 single_species       <- "Lipaugus ater"
@@ -684,9 +684,9 @@ for (i in start_idx:length(targets)) {
     # ── BirdLife range & elevation ──
     spp_bl <- all_spp %>% filter(sci_name == sci_name1)
     
-    st_write(spp_bl,
-             paste0("AlphaHull/", sci_name_abbrv, "_bl.gpkg"),
-             delete_dsn = TRUE, quiet = TRUE)
+    # st_write(spp_bl,
+    #          paste0("AlphaHull/", sci_name_abbrv, "_bl.gpkg"),
+    #          delete_dsn = TRUE, quiet = TRUE)
     
     spp_elev <- bl_elev %>%
       filter(sci.name == sci_name1) %>%
@@ -789,10 +789,10 @@ for (i in start_idx:length(targets)) {
       }
     }
     
-    st_write(ebd_hi,
-             paste0("Spp_records/", sci_name_abbrv, "hi_ebd.gpkg"),
-             delete_dsn = TRUE, quiet = TRUE)
-    
+    # st_write(ebd_hi,
+    #          paste0("Spp_records/", sci_name_abbrv, "hi_ebd.gpkg"),
+    #          delete_dsn = TRUE, quiet = TRUE)
+    # 
     
     
     
@@ -827,9 +827,9 @@ for (i in start_idx:length(targets)) {
     report_table[i, "TotalPresences"] <- nrow(species_sf)
     message("  Total presences: ", nrow(species_sf))
     
-    st_write(species_sf,
-             paste0("Spp_records/", sci_name_abbrv, "_ebd.gpkg"),
-             delete_dsn = TRUE, quiet = TRUE)
+    # st_write(species_sf,
+    #          paste0("Spp_records/", sci_name_abbrv, "_ebd.gpkg"),
+    #          delete_dsn = TRUE, quiet = TRUE)
     
     # ══════════════════════════════════════════════════════════════════════
     # GBIF POINTS
@@ -883,10 +883,10 @@ for (i in start_idx:length(targets)) {
     alpha_val  <- hull_result$alpha
     alpha_hull <- hull_result$hull
     
-    st_write(alpha_hull,
-             paste0("AlphaHull/", sci_name_abbrv, "_hull_",
-                    round(alpha_val / 1000), ".gpkg"),
-             delete_dsn = TRUE, quiet = TRUE)
+    # st_write(alpha_hull,
+    #          paste0("AlphaHull/", sci_name_abbrv, "_hull_",
+    #                 round(alpha_val / 1000), ".gpkg"),
+    #          delete_dsn = TRUE, quiet = TRUE)
     
     # ══════════════════════════════════════════════════════════════════════
     # HABITAT REFINEMENT
@@ -906,9 +906,9 @@ for (i in start_idx:length(targets)) {
     cell_area <- terra::mask(cell_area, habitat_refine)
     report_table[i, "TotalAOH"] <- sum(values(cell_area), na.rm = TRUE)
     
-    terra::writeRaster(habitat_refine,
-                       paste0("RefinedHabitats/", sci_name_abbrv, "_habitat.tif"),
-                       overwrite = TRUE)
+    # terra::writeRaster(habitat_refine,
+    #                    paste0("RefinedHabitats/", sci_name_abbrv, "_habitat.tif"),
+    #                    overwrite = TRUE)
     
     # ══════════════════════════════════════════════════════════════════════
     # PRESENCE / ABSENCE
@@ -924,18 +924,22 @@ for (i in start_idx:length(targets)) {
     nn_points     <- effort$Points
     non_detection <- effort$NonDetection
     
-    st_write(nn_points,
-             paste0("PresenceAbsences/", sci_name_abbrv, "_points.gpkg"),
-             delete_dsn = TRUE, quiet = TRUE)
+    # st_write(nn_points,
+    #          paste0("PresenceAbsences/", sci_name_abbrv, "_points.gpkg"),
+    #          delete_dsn = TRUE, quiet = TRUE)
+    
+    terra::writeRaster(non_detection,
+                       paste0("PresenceAbsences/", sci_name_abbrv, "_non_detection.tif"),
+                       overwrite = TRUE)
     
     # ══════════════════════════════════════════════════════════════════════
     # NEAREST-NEIGHBOUR INTERPOLATION
     # ══════════════════════════════════════════════════════════════════════
     nn <- nn_interpolate(nn_points, habitat_refine)
     
-    terra::writeRaster(nn,
-                       paste0("NN/", sci_name_abbrv, "_NN.tif"),
-                       overwrite = TRUE)
+    # terra::writeRaster(nn,
+    #                    paste0("NN/", sci_name_abbrv, "_NN.tif"),
+    #                    overwrite = TRUE)
     
     final_range <- terra::mask(habitat_refine, nn)
     cell_area <- terra::cellSize(final_range, unit = "km")
@@ -943,9 +947,9 @@ for (i in start_idx:length(targets)) {
     report_table[i, "AOH"]  <- sum(values(cell_area), na.rm = TRUE)
     report_table[i, "PAOH"] <- report_table[i, "TotalAOH"] - report_table[i, "AOH"]
     
-    terra::writeRaster(final_range,
-                       paste0("FinalRange/", sci_name_abbrv, ".tif"),
-                       overwrite = TRUE)
+    # terra::writeRaster(final_range,
+    #                    paste0("FinalRange/", sci_name_abbrv, ".tif"),
+    #                    overwrite = TRUE)
     
     # ── IUCN comparison ──
     if (nrow(spp_bl) > 0) {
@@ -1166,6 +1170,7 @@ for (i in start_idx:length(targets)) {
     has_error <- NULL
   }
 }
+
 
 
 
