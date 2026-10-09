@@ -50,6 +50,7 @@ LAYER         <- "pa"        # NCI protected areas
 TOP_N_RICH    <- 20
 TOP_N_THREAT  <- 8
 ZOOM_COUNTRY  <- "EC"        # threatened-species map zooms on this country
+ZOOM_MAINLAND_ONLY <- TRUE   # TRUE = Ecuador map without the Galapagos
                              # (EC = Ecuador, as in Report No. 1)
 
 # Colours. RICHNESS_PALETTE "turbo" matches Report No. 1 and the bird/mammal
@@ -210,6 +211,13 @@ save_png(p3, "fig03_species_per_country.png", 4.4, 3.2)
 #### 6. THREATENED MAP (zoom) ####
 zoom <- ctry_sf[ctry_sf$area_code == ZOOM_COUNTRY |
                   toupper(substr(iconv(ctry_sf$pais, to = "ASCII//TRANSLIT"), 1, 2)) == ZOOM_COUNTRY, ]
+# Leave far-off islands (Galapagos, west of 85 W) out of the zoom: they push
+# the mainland into a corner of the picture.
+if (ZOOM_MAINLAND_ONLY) {
+  parts <- sf::st_cast(sf::st_geometry(sf::st_union(zoom)), "POLYGON")
+  lon   <- sf::st_coordinates(sf::st_transform(sf::st_centroid(parts), 4326))[, 1]
+  zoom  <- sf::st_sf(geometry = parts[lon > -85])
+}
 zoom_codes <- per_area$area_code[per_area$area_country %in% ZOOM_COUNTRY]
 thr_df <- pa_sf |> left_join(per_area |> select(area_code, n_threatened), by = "area_code") |>
   filter(area_code %in% zoom_codes, n_threatened > 0)
