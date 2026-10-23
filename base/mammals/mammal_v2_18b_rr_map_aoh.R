@@ -1,0 +1,164 @@
+# =============================================================================
+# mammal_v2_18b_rr_map_aoh.R     RANGE-RESTRICTED MAMMALS: CUMULATIVE AREA OF HABITAT (AOH) MAP
+#
+# This replaces map 4 of script 18 (which stacked the smooth MDD range outlines).
+# Here each species is drawn from its OWN habitat raster (Lumbierres et al. 2022 AOH:
+# range minus unsuitable elevation and habitat), as on the range-restricted page of the
+# earlier mammal report. Each 1-km cell counts how many range-restricted species have
+# suitable habitat in it.
+#
+# WHICH SPECIES: the range-restricted species of report 03 = non-marine, whole-range MDD v1.2
+# map <= 30,000 km2 (62 present in NCI areas; 236 in the five countries). Their AOH raster is
+# found by the v1.2 name, then by the linked IUCN name (the AOH files use IUCN names).
+# A species with no AOH raster is NOT drawn (listed in rr_species_aoh_status.csv); the caption
+# must say "N of M species". Nothing is replaced by range outlines.
+#
+# Two versions: "nci" (species in the 185 NCI areas) and "five_countries" (hotspots NCI
+# does not yet cover).
+#
+# Outputs (Docs/Report_supp/Mammals/figures_v2/):
+#   map4_rr_aoh_nci.png, map4_rr_aoh_five_countries.png      A4 portrait, 300 dpi
+#   rr_aoh_richness_nci_1km.tif, rr_aoh_richness_five_countries_1km.tif   for ArcGIS Pro
+#   rr_species_aoh_status.csv    per species: AOH found? which file?
+#   rr_aoh_by_nci_area.csv       per NCI area: highest overlap inside it
+#   rr_aoh_map_numbers.csv       numbers for the caption
+#
+# RUN: restart R, source this file. First test: CELL_KM <- 5 (a few minutes); final: 1.
+#      The 1-km run reads about 60-240 rasters of ~100 m: allow 10-40 minutes.
+# Send me  mammal_v2_18b_rr_map_aoh_log.txt  (v2 folder) and look at the PNGs.
+# =============================================================================
+suppressPackageStartupMessages({ library(sf); library(terra); library(dplyr); library(ggplot2) })
+
+#### 0. SETTINGS ####
+PROJECT_DIR <- "Z:/NCI_2026/"
+IN       <- "Data/Lists/List of Mammals/v2/"
+RDS_DIR  <- "Data/RDS/"
+AOH_ROOT <- "Data/AOHs/Lumbierres_2022/Mammals"
+OUT_DIR  <- "Docs/Report_supp/Mammals/figures_v2/"
+THRESHOLD_KM2 <- 30000
+CELL_KM  <- 1                 # 5 = quick test
+CRS_MAP  <- "+proj=moll +lon_0=-80 +datum=WGS84 +units=m"
+BG_COL   <- "#0d1b4c"
+RAMP     <- c("#2a5aa8", "#3f86c6", "#7db4d8", "#d9cf7a", "#f5d63d", "#fff7a8")   # low -> high
+COLOUR_STRETCH <- "sqrt"
+PA_LINE  <- 0.12
+DPI      <- 300
+MAP_EXTENT <- "andes"         # "andes" = Colombia to Bolivia (as before); "all" = also Mexico
+VERSIONS <- c("nci", "five_countries")
+
+LOG <- file.path(PROJECT_DIR, IN, "mammal_v2_18b_rr_map_aoh_log.txt")
+setwd(PROJECT_DIR)
+dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
+sf::sf_use_s2(FALSE)
+try(terra::terraOptions(progress = 0), silent = TRUE)
+rd <- function(f) { x <- read.csv(file.path(IN, f), check.names = FALSE, stringsAsFactors = FALSE, encoding = "UTF-8")
+  if ("area_code" %in% names(x)) x$area_code <- as.character(x$area_code); x }
+png_dev <- if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"
+
+main <- function() {
+  cat("\n===== 1. Species and their AOH rasters =====\n")
+  b   <- rd("mammal_v12_backbone.csv"); lk <- rd("mammal_v12_iucn_link.csv"); lg <- rd("mammal_v12_species_area_long.csv")
+  met <- rd("mammal_v12_metrics_by_area.csv"); met <- met[met$layer == "pa", ]
+  sp  <- b[b$id12 %in% lg$id12 & b$realm_class != "marine" & !is.na(b$map_area_km2) & b$map_area_km2 <= THRESHOLD_KM2, ]
+  sets <- list(nci = sp$id12[sp$id12 %in% lg$id12[lg$layer == "pa"]], five_countries = sp$id12[sp$id12 %in% lg$id12[lg$layer == "country"]])
+  cat(sprintf("range-restricted species: %d in NCI areas | %d in the five countries\n", length(sets$nci), length(sets$five_countries)))
+
+  tifs <- list.files(AOH_ROOT, pattern = "\\.tif$", recursive = TRUE, full.names = TRUE)
+  idx  <- setNames(tifs, sub("\\.tif$", "", basename(tifs)))
+  cat(sprintf("AOH rasters on disk: %d\n", length(tifs)))
+  if (!length(tifs)) stop("No .tif files under ", AOH_ROOT, " - check the path (the NAS drive must be connected).")
+  sp$iucn_first <- trimws(sub(";.*", "", lk$iucn_name[match(sp$id12, lk$id12)]))
+  cand1 <- gsub(" ", "_", sp$name12); cand2 <- gsub(" ", "_", sp$iucn_first)
+  sp$tif <- ifelse(cand1 %in% names(idx), idx[cand1], ifelse(!is.na(cand2) & cand2 %in% names(idx), idx[cand2], NA_character_))
+  sp$aoh_found_by <- ifelse(cand1 %in% names(idx), "v1.2 name", ifelse(!is.na(cand2) & cand2 %in% names(idx), "IUCN name", "no AOH raster"))
+  for (v in names(sets)) cat(sprintf("   %-15s AOH raster found for %d of %d species (v1.2 name %d, IUCN name %d)\n", v,
+      sum(!is.na(sp$tif[sp$id12 %in% sets[[v]]])), length(sets[[v]]),
+      sum(sp$aoh_found_by[sp$id12 %in% sets[[v]]] == "v1.2 name"), sum(sp$aoh_found_by[sp$id12 %in% sets[[v]]] == "IUCN name")))
+
+  pa   <- readRDS(file.path(RDS_DIR, "pa_sf.rds")); ctry <- readRDS(file.path(RDS_DIR, "countries_sf.rds"))
+  to_map <- function(x) sf::st_make_valid(sf::st_transform(x, CRS_MAP))
+  ctry_m <- to_map(ctry); pa_m <- to_map(pa); pa_m <- pa_m[!sf::st_is_empty(pa_m), ]; pa_m$area_code <- as.character(pa_m$area_code)
+  land <- terra::vect(sf::st_union(ctry_m)); cs <- CELL_KM * 1000; e <- terra::ext(land)
+  tmpl <- terra::rast(terra::ext(floor(e$xmin / cs) * cs, ceiling(e$xmax / cs) * cs, floor(e$ymin / cs) * cs, ceiling(e$ymax / cs) * cs),
+                      resolution = cs, crs = CRS_MAP)
+
+  # one species: its AOH raster -> 1-km cells (habitat present anywhere in the cell) -> cell numbers of the template
+  species_cells <- function(path) {
+    r <- terra::rast(path)
+    native_m <- if (terra::is.lonlat(r)) terra::res(r)[1] * 111320 else terra::res(r)[1]
+    fact <- max(1, round(cs / native_m))
+    if (fact > 1) r <- terra::aggregate(r, fact = fact, fun = "max", na.rm = TRUE)
+    bb <- terra::ext(terra::project(terra::as.polygons(terra::ext(r), crs = terra::crs(r)), CRS_MAP))
+    tm <- terra::rast(terra::ext(floor(bb$xmin / cs) * cs, ceiling(bb$xmax / cs) * cs, floor(bb$ymin / cs) * cs, ceiling(bb$ymax / cs) * cs),
+                      resolution = cs, crs = CRS_MAP)
+    pj <- terra::project(r, tm, method = "near")
+    v <- terra::values(pj, mat = FALSE); hit <- which(!is.na(v) & v > 0)
+    if (!length(hit)) return(integer(0))
+    cells <- terra::cellFromXY(tmpl, terra::xyFromCell(pj, hit))
+    unique(cells[!is.na(cells)])
+  }
+
+  cat("\n===== 2. Stack the habitat rasters =====\n")
+  cells_of <- list(); status <- character(0)
+  need <- unique(sp$id12[sp$id12 %in% sets$five_countries & !is.na(sp$tif)])
+  t0 <- Sys.time()
+  for (k in seq_along(need)) {
+    i <- match(need[k], sp$id12)
+    res <- tryCatch(species_cells(sp$tif[i]), error = function(e) { cat(sprintf("   FAILED %s: %s\n", sp$name12[i], conditionMessage(e))); NULL })
+    cells_of[[as.character(need[k])]] <- res
+    status[as.character(need[k])] <- if (is.null(res)) "failed" else if (!length(res)) "raster has no habitat cell" else "ok"
+    if (k %% 10 == 0) cat(sprintf("   %d / %d rasters  (%.1f min)\n", k, length(need), as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+    invisible(gc(verbose = FALSE)); suppressMessages(try(terra::tmpFiles(remove = TRUE), silent = TRUE))
+  }
+  sp$aoh_status <- ifelse(is.na(sp$tif), "no AOH raster", status[as.character(sp$id12)])
+  sp$aoh_status[is.na(sp$aoh_status)] <- "no AOH raster"
+  write.csv(sp[sp$id12 %in% sets$five_countries, c("id12", "name12", "family", "map_area_km2", "iucn_first", "aoh_found_by", "aoh_status", "tif")],
+            file.path(OUT_DIR, "rr_species_aoh_status.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+
+  cat("\n===== 3. Maps =====\n")
+  parts <- suppressWarnings(sf::st_cast(sf::st_cast(ctry_m, "MULTIPOLYGON"), "POLYGON")); parts <- parts[as.numeric(sf::st_area(parts)) > 1e10, ]
+  nm <- tolower(iconv(parts[[intersect(c("pais", "norm_name"), names(parts))[1]]], to = "ASCII//TRANSLIT"))
+  view <- if (MAP_EXTENT == "andes") sf::st_bbox(parts[!grepl("mexico", nm), ]) else sf::st_bbox(parts)
+  numbers <- list()
+  for (v in VERSIONS) {
+    ids <- sets[[v]]; ok <- ids[as.character(ids) %in% names(cells_of) & sp$aoh_status[match(ids, sp$id12)] == "ok"]
+    cat(sprintf("version %s: %d of %d species drawn (AOH raster available)\n", v, length(ok), length(ids)))
+    cnt <- integer(terra::ncell(tmpl)); for (id in ok) { cc <- cells_of[[as.character(id)]]; cnt[cc] <- cnt[cc] + 1L }
+    acc <- terra::rast(tmpl); terra::values(acc) <- cnt
+    acc <- terra::mask(acc, land); acc[acc == 0] <- NA
+    terra::writeRaster(acc, file.path(OUT_DIR, sprintf("rr_aoh_richness_%s_%dkm.tif", v, CELL_KM)), overwrite = TRUE)
+    mx <- terra::global(acc, "max", na.rm = TRUE)[1, 1]
+    ex <- terra::extract(acc, terra::vect(pa_m), fun = max, na.rm = TRUE, touches = TRUE)
+    pa_max <- suppressWarnings(as.numeric(ex[, 2])); pa_max[!is.finite(pa_max)] <- 0
+    peak <- terra::xyFromCell(acc, which(terra::values(acc) == mx)); pk <- sf::st_as_sf(as.data.frame(peak), coords = c("x", "y"), crs = CRS_MAP)
+    near <- met$norm_name[match(pa_m$area_code[sf::st_nearest_feature(pk[1, ], pa_m)], met$area_code)]
+    ll <- sf::st_coordinates(sf::st_transform(pk[1, ], 4326))
+    if (v == "nci") write.csv(data.frame(area_code = pa_m$area_code, norm_name = met$norm_name[match(pa_m$area_code, met$area_code)],
+        max_overlap = pa_max)[order(-pa_max), ], file.path(OUT_DIR, "rr_aoh_by_nci_area.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+    df <- as.data.frame(acc, xy = TRUE, na.rm = TRUE); names(df)[3] <- "n"; df$x <- round(df$x); df$y <- round(df$y)
+    p <- ggplot() + geom_sf(data = ctry_m, fill = "#16296b", colour = "grey60", linewidth = 0.25) +
+      geom_raster(data = df, aes(x, y, fill = n)) +
+      geom_sf(data = ctry_m, fill = NA, colour = "grey60", linewidth = 0.25) +
+      geom_sf(data = pa_m, fill = NA, colour = scales::alpha("white", 0.8), linewidth = PA_LINE) +
+      scale_fill_gradientn(colours = RAMP, name = "Range-restricted\nspecies (AOH)", trans = COLOUR_STRETCH,
+                           breaks = unique(c(1, round(mx / 4), round(mx / 2), mx)), limits = c(1, mx)) +
+      coord_sf(crs = CRS_MAP, xlim = view[c("xmin", "xmax")], ylim = view[c("ymin", "ymax")], expand = TRUE) +
+      theme_void() + theme(plot.background = element_rect(fill = BG_COL, colour = NA), panel.background = element_rect(fill = BG_COL, colour = NA),
+        legend.position = c(0.04, 0.05), legend.justification = c(0, 0), legend.title = element_text(colour = "white", size = 11),
+        legend.text = element_text(colour = "white", size = 10), legend.key.height = unit(1.2, "cm"))
+    suppressWarnings(ggsave(file.path(OUT_DIR, paste0("map4_rr_aoh_", v, ".png")), p, width = 8.27, height = 11.69, dpi = DPI, device = png_dev))
+    cat(sprintf("saved map4_rr_aoh_%s.png\n", v))
+    numbers[[v]] <- data.frame(version = v, item = c("range-restricted species (MDD v1.2 map <= 30,000 km2)", "species drawn (AOH raster found)",
+        "peak overlap (species in one cell)", "peak cells (count)", "peak location (lon, lat)", "NCI area nearest to the peak",
+        "highest overlap inside any NCI area", "NCI areas with overlap 0"),
+      value = c(length(ids), length(ok), mx, nrow(peak), sprintf("%.3f, %.3f", ll[1], ll[2]), near, max(pa_max), sum(pa_max == 0)))
+  }
+  nums <- do.call(rbind, numbers); write.csv(nums, file.path(OUT_DIR, "rr_aoh_map_numbers.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+  cat("\nNumbers for the caption:\n"); print(nums, row.names = FALSE)
+  nf <- sp[sp$id12 %in% sets$nci & sp$aoh_status != "ok", c("name12", "map_area_km2", "aoh_status")]
+  cat(sprintf("\nNCI species NOT drawn (%d): see rr_species_aoh_status.csv\n", nrow(nf))); print(head(nf[order(nf$map_area_km2), ], 25), row.names = FALSE)
+  cat("\nCaption: 'Cumulative Area of Habitat (Lumbierres et al. 2022) of range-restricted mammals (whole-range map <= 30,000 km2); N of M species with an AOH raster.'\n")
+}
+
+sink(LOG, split = TRUE)
+tryCatch(main(), error = function(e) cat("\nSTOPPED:", conditionMessage(e), "\n"), finally = sink())

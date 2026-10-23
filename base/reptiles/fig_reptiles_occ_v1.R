@@ -55,6 +55,8 @@ TOP_N_RICH    <- 20
 TOP_N_THREAT  <- 8
 ZOOM_COUNTRY  <- "EC"
 ZOOM_MAINLAND_ONLY <- TRUE   # TRUE = Ecuador map without the Galapagos
+NO_RECORD_STYLE  <- "grey"      # big map, areas without records: "grey" or "hide"
+NO_RECORD_COLOUR <- "#9a9a9a"   # their colour when "grey"
 RICHNESS_PALETTE <- "turbo"
 FONT <- "sans"
 DPI  <- 300
@@ -236,21 +238,30 @@ p1 <- ggplot(top, aes(x = richness, y = label, fill = richness)) +
 save_png(p1, "fig01_top20_recorded_bars.png", 6.2, 6.4)
 
 #### 4. CONFIRMED RICHNESS MAP ####
-# Areas with no reptile record are drawn as grey outlines: the map itself
-# shows where fieldwork is missing.
+# NCI areas with no reptile record yet. Options (section 0, NO_RECORD_STYLE):
+#   "grey" = filled mid-grey, with its own legend key "No reptile records yet"
+#            (honest: shows where fieldwork is missing, can't be mistaken for data)
+#   "hide" = not drawn at all (the map shows only areas with records)
 map_df  <- pa_sf |> left_join(per_area |> select(area_code, richness), by = "area_code")
 pal <- switch(RICHNESS_PALETTE,
               turbo  = viridisLite::turbo(100, begin = 0.1, end = 0.95),
               mako   = rev(viridisLite::mako(100, begin = 0.15, end = 0.95)),
               rocket = rev(viridisLite::rocket(100, begin = 0.15, end = 0.95)))
+NO_REC_LAB <- "No reptile\nrecords yet"
 p2 <- ggplot() +
-  geom_sf(data = ctry_sf, fill = "#e3e3e3", colour = "white", linewidth = 0.4) +
-  geom_sf(data = filter(map_df, is.na(richness)), fill = "white", colour = "grey20", linewidth = 0.35) +
+  geom_sf(data = ctry_sf, fill = "#e3e3e3", colour = "white", linewidth = 0.4)
+if (NO_RECORD_STYLE == "grey")
+  p2 <- p2 + geom_sf(data = filter(map_df, is.na(richness)), aes(alpha = NO_REC_LAB),
+                     fill = NO_RECORD_COLOUR, colour = NO_RECORD_COLOUR, linewidth = 0.15) +
+    scale_alpha_manual(values = setNames(1, NO_REC_LAB), name = NULL,
+                       guide = guide_legend(order = 2, override.aes = list(colour = NA)))
+p2 <- p2 +
   geom_sf(data = filter(map_df, !is.na(richness)), aes(fill = richness, colour = richness), linewidth = 0.15) +
-  scale_fill_gradientn(colours = pal, name = "Confirmed\nspecies") +
+  scale_fill_gradientn(colours = pal, name = "Confirmed\nspecies", guide = guide_colourbar(order = 1)) +
   scale_colour_gradientn(colours = pal, guide = "none") +
   theme_clean + theme(legend.position = c(0.25, 0.25),
                       legend.title = element_text(face = "bold", size = 9),
+                      legend.text = element_text(size = 8),
                       legend.key.height = unit(0.9, "cm"))
 save_png(p2, "fig02_recorded_richness_map.png", 7, 9)
 
