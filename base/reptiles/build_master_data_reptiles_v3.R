@@ -23,6 +23,24 @@
 #     Endemism only from IUCN           IUCN + a range-based fallback (closes the
 #                                       gap mammals could not close, see §6)
 #
+# v3.4 (27 Oct 2026) — three corrections found while checking Report No. 04:
+#   * GARD map error: GARD 1.7 draws the American crocodile (Crocodylus
+#     acutus) over 2.47 million km2, including Amazonian and high-Andean
+#     Ecuador where it does not live (103 NCI areas). GARD_KEEP_ONLY_WHERE_IUCN
+#     keeps a GARD presence of the listed species only where the species'
+#     IUCN map also reaches the area (35 NCI areas for C. acutus).
+#   * GARD concept split: GARD's "Phrynonax poecilonotus" covers Mexico to
+#     Bolivia; in the Reptile Database 2026 the South American populations
+#     are P. sexcarinatus (Lopes & Passos 2023). GARD_COUNTRY_RENAMES renames
+#     the presences in CO, EC, PE and BO.
+#   * Taxonomy: new pass 3b matches Latin gender endings in the same genus
+#     (IUCN "Dipsas vaga" = RDB "Dipsas vagus"). Same change in
+#     reptile_taxonomy_helpers.R, so the GBIF script stays identical (checked:
+#     no GBIF name changes).
+#   Both overrides act on the presence table (section 7), so richness,
+#   threatened, endemic, range-restricted and WEGE all follow. Re-run this
+#   script, then the occurrence and report-table scripts.
+#
 # v3.3 (for the report figures and the GBIF step, Oct 2026):
 #   * spp_master keeps BOTH family concepts: 'family' (Reptile Database 2026,
 #     e.g. Colubridae incl. the former Dipsadidae) and 'family_report' (the
@@ -205,6 +223,16 @@ WEGE_LAYERS <- c("pa", "programs", "potenciales")
 # enter WEGE; DD/NT/LC/NE are excluded, not down-weighted (handoff §4.7).
 EP_WEGE <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513, EN = 0.4276, CR = 0.9688)
 WEGE_CATEGORIES <- c("CR", "EN", "VU")
+
+# v3.4 — GARD map corrections (see the header). Applied in section 7.
+# (1) GARD presences of these species are kept only where the species' IUCN
+#     map also touches the area (same layer, same area).
+GARD_KEEP_ONLY_WHERE_IUCN <- c("Crocodylus acutus")
+# (2) a GARD species whose concept was split by country: presences in the
+#     listed countries are given the new name.
+GARD_COUNTRY_RENAMES <- data.frame(
+  from = "Phrynonax poecilonotus", to = "Phrynonax sexcarinatus",
+  iso2 = c("CO", "EC", "PE", "BO"), stringsAsFactors = FALSE)
 
 # IUCN considers an assessment due for update after 10 years.
 ASSESSMENT_OUTDATED_YEARS <- 10
@@ -616,6 +644,10 @@ if (!is.na(MANUAL_SYNONYMS_PATH) && file.exists(MANUAL_SYNONYMS_PATH)) {
   tmsg("Manual synonyms applied: %d", length(manual_map))
 }
 
+# v3.4: stem of a Latin epithet without its gender ending, for pass 3b.
+# "vagus"/"vaga" -> "vag"; "niger"/"nigra"/"nigrum" -> "nig"; "brevis"/"breve" -> "brev"
+gender_key <- function(e) sub("(rum|ra|er|us|um|a|is|e|os|on)$", "", e)
+
 # ---- the crosswalk ----------------------------------------------------------
 crosswalk_names <- function(src_names, src_families) {
   src <- data.frame(source_name = src_names, src_family = fam_std(src_families),
@@ -670,6 +702,20 @@ crosswalk_names <- function(src_names, src_families) {
       # Pass 4 below searches the source's own family for the same epithet.
     }
     genus_gone <- !is.null(rows) && length(gone) > 0
+
+    # pass 3b (v3.4) — Latin gender ending, SAME genus. "Dipsas vaga" (IUCN)
+    # and "Dipsas vagus" (Reptile Database) are one name: an adjective agrees
+    # with the genus' gender (-us/-a/-um, -is/-e, -er/-ra/-rum). The spelling
+    # rule of pass 4 misses these when the change touches the 4th letter.
+    # Only used when exactly ONE valid species of the same genus differs from
+    # the source by its ending alone.
+    gk <- gender_key(epithet_of(nm))
+    if (nchar(gk) >= 3) {
+      same_g <- setdiff(rdb_accepted[genus_of(rdb_accepted) == genus_of(nm)], nm)
+      gv <- same_g[gender_key(epithet_of(same_g)) == gk]
+      if (length(gv) == 1)
+        return(out(gv, if (gv %in% exact_claimed) "gender_variant_merge" else "gender_variant", gv))
+    }
 
     # pass 4 — epithet within family (genus transfer), exact epithet first,
     # then a spelling/gender variant (e.g. Leposoma parietale -> ...parietalis)
@@ -1268,6 +1314,37 @@ if (!is.null(rd_pairs)) {
     rename(area_country = area_iso2)
   presence_long$listed_in_country <- NA
 }
+
+# --- v3.4: GARD map corrections (settings in section 0) ------------------------
+n0 <- nrow(presence_long)
+for (sp in intersect(GARD_KEEP_ONLY_WHERE_IUCN, presence_long$sci_name)) {
+  iu <- presence_long |> filter(basis == "iucn", sci_name == sp) |> distinct(layer, area_code)
+  drop <- presence_long$sci_name == sp & presence_long$basis %in% c("gard", "combined") &
+          !paste(presence_long$layer, presence_long$area_code) %in% paste(iu$layer, iu$area_code)
+  message(sprintf("  [v3.4] %s: %d GARD presences outside its IUCN map removed (%d of them in NCI areas)",
+                  sp, sum(drop & presence_long$basis == "gard"),
+                  sum(drop & presence_long$basis == "gard" & presence_long$layer == "pa")))
+  presence_long <- presence_long[!drop, ]
+}
+if (nrow(GARD_COUNTRY_RENAMES)) {
+  for (k in seq_len(nrow(GARD_COUNTRY_RENAMES))) {
+    i <- which(presence_long$sci_name == GARD_COUNTRY_RENAMES$from[k] &
+               presence_long$basis %in% c("gard", "combined") &
+               presence_long$area_country %in% GARD_COUNTRY_RENAMES$iso2[k])
+    presence_long$sci_name[i] <- GARD_COUNTRY_RENAMES$to[k]
+    if (length(i)) message(sprintf("  [v3.4] %s -> %s in %s: %d presences renamed",
+                                   GARD_COUNTRY_RENAMES$from[k], GARD_COUNTRY_RENAMES$to[k],
+                                   GARD_COUNTRY_RENAMES$iso2[k], length(i)))
+  }
+  if (!is.null(rd_pairs))
+    presence_long <- presence_long |>
+      mutate(listed_in_country = ifelse(sci_name %in% GARD_COUNTRY_RENAMES$to & !is.na(area_country) &
+                                          area_country %in% rd_pairs$iso2,
+                                        paste(sci_name, area_country) %in% paste(rd_pairs$sci_name, rd_pairs$iso2),
+                                        listed_in_country))
+  presence_long <- presence_long |> distinct(layer, basis, area_code, sci_name, .keep_all = TRUE)
+}
+message(sprintf("  [v3.4] presence table: %d -> %d rows", n0, nrow(presence_long)))
 
 # Species with no presence in ANY area (e.g. only an introduced polygon reached
 # the region) are dropped from the species table (extinct ones are kept).

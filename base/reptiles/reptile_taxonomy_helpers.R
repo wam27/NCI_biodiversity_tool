@@ -70,6 +70,10 @@ epithet_continuers <- function(src_name, cands) {
   cands[epi_close(e, ce)]
 }
 
+# v3.4: stem of a Latin epithet without its gender ending, for pass 3b.
+# "vagus"/"vaga" -> "vag"; "niger"/"nigra"/"nigrum" -> "nig"; "brevis"/"breve" -> "brev"
+gender_key <- function(e) sub("(rum|ra|er|us|um|a|is|e|os|on)$", "", e)
+
 # ---- the crosswalk ----------------------------------------------------------
 crosswalk_names <- function(src_names, src_families) {
   src <- data.frame(source_name = src_names, src_family = fam_std(src_families),
@@ -124,6 +128,20 @@ crosswalk_names <- function(src_names, src_families) {
       # Pass 4 below searches the source's own family for the same epithet.
     }
     genus_gone <- !is.null(rows) && length(gone) > 0
+
+    # pass 3b (v3.4) — Latin gender ending, SAME genus. "Dipsas vaga" (IUCN)
+    # and "Dipsas vagus" (Reptile Database) are one name: an adjective agrees
+    # with the genus' gender (-us/-a/-um, -is/-e, -er/-ra/-rum). The spelling
+    # rule of pass 4 misses these when the change touches the 4th letter.
+    # Only used when exactly ONE valid species of the same genus differs from
+    # the source by its ending alone.
+    gk <- gender_key(epithet_of(nm))
+    if (nchar(gk) >= 3) {
+      same_g <- setdiff(rdb_accepted[genus_of(rdb_accepted) == genus_of(nm)], nm)
+      gv <- same_g[gender_key(epithet_of(same_g)) == gk]
+      if (length(gv) == 1)
+        return(out(gv, if (gv %in% exact_claimed) "gender_variant_merge" else "gender_variant", gv))
+    }
 
     # pass 4 — epithet within family (genus transfer), exact epithet first,
     # then a spelling/gender variant (e.g. Leposoma parietale -> ...parietalis)

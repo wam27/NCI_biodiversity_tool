@@ -1,7 +1,20 @@
 #..............................................................................
 #           NCI BIODIVERSITY DASHBOARD — AMPHIBIAN OCCURRENCES (GBIF)
-#                    build_master_data_amphibians_occ_v1.R   (v1.2)
+#                    build_master_data_amphibians_occ_v1.R   (v1.3)
 #..............................................................................
+#
+# v1.3 (26 Oct 2026) — SURVEY COVERAGE WITH iNEXT. Same lesson as the mammal
+#   report: the hand-made coverage formula (section 8) used a "+ 1e-12"
+#   shortcut, so when a group had singletons (Q1 > 0) but no doubletons
+#   (Q2 = 0) coverage came out too LOW (e.g. 0.90 instead of 0.92). Coverage
+#   and the Chao2 estimate now come from the published iNEXT package
+#   (DataInfo + ChaoRichness, incidence_freq), so Methods can cite it.
+#   Checked on the 15 Oct outputs: the same 44 adequate inventories; 53
+#   coverage values rise slightly. New outputs: chao2 and completeness
+#   columns in occ_adequacy_area_by_group, and occ_adequacy_sensitivity.csv
+#   (adequacy if only records with <= 1 km uncertainty are used, and if
+#   observed >= 70% of Chao2 is also required). Needs install.packages("iNEXT").
+#   The pre-iNEXT file is kept as build_master_data_amphibians_occ_v1_before_inext.R
 #
 # v1.2 (16 Oct 2026) — NAMES AS THE RECORD GIVES THEM. GBIF re-matches every
 #   name to its own backbone and, for names it does not know, sometimes picks
@@ -61,6 +74,7 @@
 library(sf)
 library(dplyr)
 library(data.table)
+if (!requireNamespace("iNEXT", quietly = TRUE)) stop("v1.3 needs the iNEXT package: run install.packages(\"iNEXT\") once.")
 
 t_start <- proc.time()
 tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["elapsed"]]), sprintf(...))
@@ -87,6 +101,9 @@ PREDICTED_BASIS   <- "iucn"
 ADEQ_COVERAGE   <- 0.80
 ADEQ_MIN_DETECT <- 20
 ADEQ_MIN_CELLS  <- 5
+# v1.3 sensitivity tests of the adequacy rule (reported, never applied):
+ADEQ_SENS_MAX_UNC_M        <- 1000   # (a) use only records located to <= 1 km (records without a value excluded)
+ADEQ_SENS_MIN_COMPLETENESS <- 0.70   # (b) also require observed species >= 70% of the Chao2 estimate
 
 INAT_KEY <- "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
 
@@ -513,7 +530,8 @@ rec_area <- rbindlist(lapply(names(LAYER_FILES), function(lid) {
   data.table(layer = lid, area_code = poly$area_code[unlist(hits)], row = idx)
 }))
 rec_area <- cbind(rec_area, occ[rec_area$row, .(gbifID, sci_name, family, year, basisOfRecord, rec_class,
-                                                 datasetKey, decimalLatitude, decimalLongitude)])
+                                                 datasetKey, decimalLatitude, decimalLongitude,
+                                                 coord_unc_m = suppressWarnings(as.numeric(coordinateUncertaintyInMeters)))])   # v1.3
 rec_area[, row := NULL]
 
 # ---- 6b. what each record-type mode costs -----------------------------------
@@ -567,17 +585,58 @@ grp_of <- function(sci) {
                    TRUE                                 ~ "other frogs & toads")
 }
 rec_area[, group := grp_of(sci_name)]
+# v1.3: coverage (sample completeness) and Chao2 from iNEXT, incidence data.
+# Sampling unit = an occupied 1-km cell. For one reserve and one group:
+#   T  = number of occupied cells; f = for EACH species, the number of cells
+#   where it was recorded; iNEXT gets c(T, f). U = sum(f) detections,
+#   Q1/Q2 = species found in exactly 1/2 cells (kept for the report).
+# Coverage is not defined for a single cell (T = 1): NA -> "insufficient".
 coverage_fn <- function(sp, cell) {
   inc <- unique(data.table(sp, cell)); Tn <- uniqueN(inc$cell); U <- nrow(inc)
-  f <- inc[, .N, by = sp]$N; Q1 <- sum(f == 1); Q2 <- sum(f == 2)
-  cov <- if (U == 0 || Tn < 2) NA_real_ else 1 - Q1 / U * (((Tn - 1) * Q1) / ((Tn - 1) * Q1 + 2 * Q2 + 1e-12))
-  list(n_species_obs = uniqueN(inc$sp), n_cells = Tn, n_detections = U, Q1 = Q1, Q2 = Q2, coverage = round(cov, 3))
+  f <- inc[, .N, by = sp]$N; Q1 <- sum(f == 1); Q2 <- sum(f == 2); S <- length(f)
+  cov <- NA_real_; chao2 <- NA_real_
+  if (U > 0 && Tn >= 2) {
+    x <- c(Tn, f)
+    cov   <- as.numeric(suppressWarnings(iNEXT::DataInfo(x, datatype = "incidence_freq"))$SC[1])
+    chao2 <- as.numeric(suppressWarnings(iNEXT::ChaoRichness(x, datatype = "incidence_freq"))$Estimator[1])
+  }
+  list(n_species_obs = S, n_cells = Tn, n_detections = U, Q1 = Q1, Q2 = Q2, coverage = cov,
+       chao2 = round(chao2, 2), completeness = if (is.na(chao2) || chao2 <= 0) NA_real_ else round(S / chao2, 3))
 }
+adeq_rule <- function(coverage, n_detections, n_cells)
+  fifelse(n_detections == 0, "no_records",
+  fifelse(!is.na(coverage) & coverage >= ADEQ_COVERAGE & n_detections >= ADEQ_MIN_DETECT & n_cells >= ADEQ_MIN_CELLS,
+          "adequate", fifelse(n_detections >= ADEQ_MIN_DETECT, "partial", "insufficient")))
+tmsg("Survey coverage with iNEXT %s: %s reserve x group combinations ...", as.character(packageVersion("iNEXT")),
+     format(nrow(unique(rec_area[, .(layer, area_code, group)])), big.mark = ","))
 adequacy <- rec_area[, coverage_fn(sci_name, cell), by = .(layer, area_code, group)]
-adequacy[, adequacy := fifelse(n_detections == 0, "no_records",
-                       fifelse(!is.na(coverage) & coverage >= ADEQ_COVERAGE & n_detections >= ADEQ_MIN_DETECT & n_cells >= ADEQ_MIN_CELLS,
-                               "adequate", fifelse(n_detections >= ADEQ_MIN_DETECT, "partial", "insufficient")))]
+adequacy[, adequacy := adeq_rule(coverage, n_detections, n_cells)]
 save_table(adequacy, "occ_adequacy_area_by_group")
+
+# ---- 8b. sensitivity of the adequacy rule (v1.3; reported, NOT applied) -------
+# (a) Records may lie up to 10 km from the true spot but are placed in 1-km
+#     cells. Re-run with only records located to <= ADEQ_SENS_MAX_UNC_M.
+# (b) Coverage says how likely the NEXT record is a known species; it can be
+#     high while many species are still missing. Also require observed >=
+#     ADEQ_SENS_MIN_COMPLETENESS x Chao2.
+strict <- rec_area[layer == "pa" & !is.na(coord_unc_m) & coord_unc_m <= ADEQ_SENS_MAX_UNC_M]
+adq_strict <- if (nrow(strict)) strict[, coverage_fn(sci_name, cell), by = .(layer, area_code, group)] else
+  data.table(layer = character(), area_code = character(), group = character(), coverage = numeric(), n_detections = integer(), n_cells = integer())
+adq_strict[, adequacy_strict := adeq_rule(coverage, n_detections, n_cells)]
+sens_adq <- merge(adequacy[layer == "pa", .(area_code, group, n_species_obs, chao2, completeness, coverage, n_detections, n_cells,
+                                            adequate = adequacy == "adequate")],
+                  adq_strict[, .(area_code, group, coverage_strict = coverage, n_detections_strict = n_detections,
+                                 n_cells_strict = n_cells, adequate_strict_coords = adequacy_strict == "adequate")],
+                  by = c("area_code", "group"), all.x = TRUE)
+sens_adq[is.na(adequate_strict_coords), adequate_strict_coords := FALSE]
+sens_adq[, adequate_and_complete := adequate & !is.na(completeness) & completeness >= ADEQ_SENS_MIN_COMPLETENESS]
+save_table(sens_adq, "occ_adequacy_sensitivity")
+pa_rec <- rec_area[layer == "pa"]
+message(sprintf(paste0("\nAdequacy sensitivity (NCI areas): %d adequate as published; %d if only records located to <= %s m are used ",
+                       "(%.0f%% of records; %.0f%% have no uncertainty value); %d if observed >= %.0f%% of Chao2 is also required."),
+                sum(sens_adq$adequate), sum(sens_adq$adequate_strict_coords), format(ADEQ_SENS_MAX_UNC_M, big.mark = ","),
+                100 * mean(!is.na(pa_rec$coord_unc_m) & pa_rec$coord_unc_m <= ADEQ_SENS_MAX_UNC_M), 100 * mean(is.na(pa_rec$coord_unc_m)),
+                sum(sens_adq$adequate_and_complete), 100 * ADEQ_SENS_MIN_COMPLETENESS))
 adeq_area <- adequacy[adequacy == "adequate", .(n_groups_adequate = .N), by = .(layer, area_code)]
 
 #..............................................................................

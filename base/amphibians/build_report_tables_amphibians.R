@@ -3,6 +3,12 @@
 #                      build_report_tables_amphibians.R
 #..............................................................................
 #
+# v1.1 (26 Oct 2026): pct() fixed (vector-safe); Chao2 read from the iNEXT
+#   values written by build_master_data_amphibians_occ_v1.R v1.3; new numbers:
+#   unique records vs record-by-area pairs (overlapping units), reserve x group
+#   combinations WITH records (the right denominator for "adequate"), and the
+#   adequacy sensitivity tests.
+#
 # WHAT THIS DOES
 #   Every table and every number the amphibian report needs, following the
 #   structure of Report No. 04 (reptiles). Nothing spatial is recomputed: it
@@ -99,14 +105,14 @@ gap   <- read_tab(IN_DIR, "aw_species_without_range_map")
 otot  <- read_tab(OCC_DIR, "occ_table_layer_totals")
 adeq  <- read_tab(OCC_DIR, "occ_adequacy_area_by_group")
 sprec <- read_tab(OCC_DIR, "occ_species_by_layer")
-rec   <- read_tab(OCC_DIR, "occ_records_in_areas", c("layer", "area_code", "sci_name", "family", "year", "basisOfRecord", "datasetKey"))
+rec   <- read_tab(OCC_DIR, "occ_records_in_areas", c("layer", "area_code", "gbifID", "sci_name", "family", "year", "basisOfRecord", "datasetKey"))
 rec   <- rec[rec$layer == LAYER, ]
 
 save_t <- function(df, name) { data.table::fwrite(as.data.frame(df), file.path(OUT_DIR, paste0(name, ".csv")))
   message(sprintf("  wrote %-30s (%d rows)", name, nrow(df))) }
 numbers <- list()
 num <- function(section, item, value) numbers[[length(numbers) + 1]] <<- data.frame(section = section, item = item, value = as.character(value))
-pct <- function(a, b, d = 0) ifelse(b > 0, round(100 * a / b, d), NA)
+pct <- function(a, b, d = 0) { out <- round(100 * a / b, d); out[!(rep_len(b, length(out)) > 0)] <- NA; out }  # v1.1 fix: vector-safe
 
 SMALL <- c("de", "del", "la", "las", "los", "el", "y", "e")
 title_es <- function(x) vapply(strsplit(tolower(x), " "), function(w)
@@ -149,7 +155,9 @@ num("2", "families predicted", length(fam_r))
 fam_o <- coalesce(bb$family[match(pa_o, bb$sci_name)], rec$family[match(pa_o, rec$sci_name)])
 num("2", "families confirmed", n_distinct(fam_o, na.rm = TRUE))
 num("2", "top families predicted", paste(names(fam_r)[1:min(3, length(fam_r))], fam_r[1:min(3, length(fam_r))], collapse = "; "))
-num("2", "records inside NCI areas", nrow(rec))
+num("2", "records inside NCI areas (record x area pairs)", nrow(rec))
+num("2", "unique records inside NCI areas (a record in 2-3 overlapping units counted once)", dplyr::n_distinct(rec$gbifID))
+num("2", "records that fall in more than one NCI unit", sum(table(rec$gbifID) > 1))
 for (g in sort(unique(pa_r$group))) num("2", paste("predicted species:", g), sum(pa_r$group == g))
 gen_r <- sort(table(sub(" .*", "", pa_r$sci_name)), decreasing = TRUE)
 num("2", "top genera predicted", paste(names(gen_r)[1:min(5, length(gen_r))], gen_r[1:min(5, length(gen_r))], collapse = "; "))
@@ -206,8 +214,13 @@ num("3", "max records in one area", sprintf("%s (%d)", rpa$name[which.max(rpa$re
 num("3", "areas with 0 records", sum(rpa$records == 0))
 
 adq <- as.data.frame(adeq) |> filter(layer == LAYER)
-adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
-                              n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
+# v1.1: Chao2 as computed by iNEXT in the occurrence script (v1.3); the old
+# formula is kept only as a fallback for occurrence outputs older than v1.3.
+if (!"chao2" %in% names(adq)) {
+  message("occ_adequacy_area_by_group has no chao2 column: re-run build_master_data_amphibians_occ_v1.R (v1.3, iNEXT). Using the formula meanwhile.")
+  adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
+                                n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
+}
 t05 <- adq |> filter(adequacy == "adequate") |> left_join(area_info |> select(area_code, name, country), by = "area_code") |>
   transmute(detection_group = group, reserve = name, country, observed = n_species_obs, estimated = round(chao2, 1),
             coverage, records_cells = n_cells) |> arrange(detection_group, desc(coverage))
@@ -215,6 +228,17 @@ save_t(t05, "T05_adequate_inventories")
 t05b <- adq |> count(group, adequacy) |> tidyr::pivot_wider(names_from = adequacy, values_from = n, values_fill = 0)
 save_t(t05b, "T05b_adequacy_by_group")
 num("3", "area x group combinations evaluated / adequate", sprintf("%d / %d", n_areas * n_distinct(adq$group), nrow(t05)))
+num("3", "area x group combinations WITH at least one record / adequate", sprintf("%d / %d (%s%%)", nrow(adq), nrow(t05), pct(nrow(t05), nrow(adq))))
+num("3", "distinct reserves with >= 1 adequate group", n_distinct(t05$reserve))
+sens_f <- file.path(OCC_DIR, "occ_adequacy_sensitivity.csv")
+if (file.exists(sens_f)) {
+  sens <- data.table::fread(sens_f)
+  num("3", "SENSITIVITY adequate if only records located to <= 1 km are used", sum(sens$adequate_strict_coords))
+  num("3", "SENSITIVITY adequate if observed >= 70% of Chao2 is also required", sum(sens$adequate_and_complete))
+  num("3", "SENSITIVITY reserves adequate for all 3 frog groups under the 70% rule",
+      sum(table(sens$area_code[sens$adequate_and_complete]) >= 3))
+  save_t(sens, "T05c_adequacy_sensitivity")
+}
 num("3", "observed vs estimated in adequate combos", sprintf("%d observed of %.0f estimated (%s%%)", sum(t05$observed),
                                                             sum(t05$estimated), pct(sum(t05$observed), sum(t05$estimated))))
 src <- ifelse(rec$basisOfRecord %in% c("PRESERVED_SPECIMEN", "MATERIAL_CITATION", "MATERIAL_SAMPLE"), "Museum specimens",

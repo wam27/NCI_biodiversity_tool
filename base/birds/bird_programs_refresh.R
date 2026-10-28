@@ -24,7 +24,7 @@
 # Tested here on copies of the bird files with the simplified range maps standing in for BOTW.
 # =============================================================================
 
-SELF_TEST <- TRUE
+SELF_TEST <- FALSE
 
 if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
 setwd(PROJECT_DIR)

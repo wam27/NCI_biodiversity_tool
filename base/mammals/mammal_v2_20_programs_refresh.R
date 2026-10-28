@@ -32,7 +32,7 @@
 suppressPackageStartupMessages({ library(sf) })
 
 #### 0. SETTINGS ####
-SELF_TEST <- TRUE                   # TRUE = check on the OLD programs, write nothing
+SELF_TEST <- FALSE                   # TRUE = check on the OLD programs, write nothing
 if (!exists("ROOT")) ROOT <- "Z:/NCI_2026/Data"
 OUT <- file.path(ROOT, "Lists/List of Mammals/v2"); RDS_DIR <- file.path(ROOT, "RDS")
 SRC_MDD <- file.path(ROOT, "Ranges/MAMMALS_MDD/MDD_ALL_spatial.gpkg")

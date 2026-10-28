@@ -7,13 +7,14 @@
 #    (c) how many counted records inside the protected areas come from the "rescued observations" rule
 # 2  Detection guild of each species: IUCN lookup of the old pipeline -> family rule learned from it
 # 3  Effort per area (records, species, 1-km cells, datasets, years, pile-up)
-# 4  Survey adequacy per area x guild (Chao & Jost 2012 coverage >= 0.80, >= 20 detections, >= 5 cells)
+# 4  Survey adequacy per area x guild (sample coverage and Chao2 richness from the iNEXT package, version 3.0.2;
+#    adequate = coverage >= 0.80, >= 20 detections, >= 5 cells)
 # 5  Predicted (MDD maps) vs recorded (GBIF): precision and recovery per area and per layer
 # 6  One row per NCI-area species: records, areas, years, verdict (never recorded / recorded elsewhere ...)
 #    and the species recorded but not predicted
 # Send me  mammal_v2_16_occ_effort_adequacy_log.txt  (v2 folder).
 # =============================================================================
-suppressPackageStartupMessages({ library(arrow); library(data.table) })
+suppressPackageStartupMessages({ library(arrow); library(data.table); library(iNEXT) })   # iNEXT: install.packages("iNEXT") once
 ROOT <- "Z:/NCI_2026/Data"; LST <- file.path(ROOT, "Lists/List of Mammals"); OUT <- file.path(LST, "v2")
 OUTP <- file.path(ROOT, "Occurrences/MAMMALS_GBIF/output")
 ADEQ_COVERAGE <- 0.80; ADEQ_MIN_DETECT <- 20; ADEQ_MIN_CELLS <- 5
@@ -26,12 +27,19 @@ yr_min <- function(y) if (all(is.na(y))) NA_integer_ else as.integer(min(y, na.r
 yr_max <- function(y) if (all(is.na(y))) NA_integer_ else as.integer(max(y, na.rm = TRUE))
 wr <- function(d, nm) { write.csv(as.data.frame(d), file.path(OUT, nm), row.names = FALSE); say("   written: %s (%d rows)", nm, nrow(d)) }
 
+# Sample coverage (Chao & Jost 2012; Chao et al. 2014) and Chao2 richness, both computed by the iNEXT package.
+# Input = presence per 1-km cell: for each species, the number of cells where it was detected ("incidence_freq" format:
+# first the number of cells T, then the cell count of every species). No hand-coded formula is used.
 coverage_fn <- function(sp, cell) {
   inc <- unique(data.table(sp, cell)); Tn <- uniqueN(inc$cell); U <- nrow(inc)
-  f <- inc[, .N, by = sp]$N; Q1 <- sum(f == 1); Q2 <- sum(f == 2); S <- uniqueN(inc$sp)
-  cov <- if (U == 0 || Tn < 2) NA_real_ else 1 - Q1 / U * (((Tn - 1) * Q1) / ((Tn - 1) * Q1 + 2 * Q2 + 1e-12))
-  est <- S + if (Tn > 1) ((Tn - 1) / Tn) * (if (Q2 > 0) Q1^2 / (2 * Q2) else Q1 * (Q1 - 1) / 2) else 0
-  list(n_species_obs = S, n_species_est = round(est, 1), n_cells = Tn, n_detections = U, Q1 = Q1, Q2 = Q2, coverage = round(cov, 3))
+  f <- inc[, .N, by = sp]$N; S <- length(f)
+  if (U == 0 || Tn < 2)       # coverage is not defined with a single occupied cell
+    return(list(n_species_obs = S, n_species_est = S, n_cells = Tn, n_detections = U, Q1 = sum(f == 1), Q2 = sum(f == 2), coverage = NA_real_))
+  x  <- list(a = c(Tn, f))
+  di <- suppressWarnings(suppressMessages(iNEXT::DataInfo(x, datatype = "incidence_freq")))
+  ce <- suppressWarnings(suppressMessages(iNEXT::ChaoRichness(x, datatype = "incidence_freq")))
+  list(n_species_obs = di$S.obs[1], n_species_est = round(ce$Estimator[1], 1), n_cells = di$T[1], n_detections = di$U[1],
+       Q1 = di$Q1[1], Q2 = di$Q2[1], coverage = round(di$SC[1], 3))
 }
 
 main <- function() {

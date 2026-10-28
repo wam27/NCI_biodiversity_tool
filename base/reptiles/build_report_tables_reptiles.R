@@ -1,6 +1,6 @@
 #..............................................................................
 #         NCI BIODIVERSITY ASSESSMENT — REPORT No. 04 (REPTILES): TABLES
-#                      build_report_tables_reptiles.R
+#                  build_report_tables_reptiles.R   (v1.2)
 #..............................................................................
 #
 # WHAT THIS DOES
@@ -36,6 +36,16 @@
 #     T15b_threats_overall.csv     §8   species per threat type
 #     T16_new_species.csv          NEW  species described since 2000
 #     T17_confirmed_not_mapped.csv NEW  confirmed species absent from range maps
+#     T05c_adequacy_sensitivity.csv §3  (v1.2) adequacy under two stricter rules
+#
+# v1.2 (27 Oct 2026), with build_master_data_reptiles_occ_v1.R v1.6 (iNEXT):
+#   * Chao2 in T05 is read from the occurrence output (iNEXT), not recomputed;
+#   * new numbers for the text: unique records vs record-area pairs, records
+#     in 2+ overlapping units, combinations of reserve x group that hold any
+#     record, distinct reserves with an adequate inventory, record ages,
+#     the two sensitivity tests, and the definitions behind "confirmed";
+#   * T06: the Threatened row percentage is now computed from the sum of the
+#     counts (it was the sum of three rounded percentages: 8.3 instead of 8.4).
 #     report_numbers.csv           every number quoted in the text, one line each
 #
 # RUN: after the two master scripts. Edit only SECTION 0.
@@ -101,7 +111,7 @@ omet  <- read_tab(OCC_DIR, "occ_metrics_by_area")
 otot  <- read_tab(OCC_DIR, "occ_table_layer_totals")
 adeq  <- read_tab(OCC_DIR, "occ_adequacy_area_by_group")
 rec   <- read_tab(OCC_DIR, "occ_records_in_areas",
-                  c("layer", "area_code", "sci_name", "family", "year", "basisOfRecord", "datasetKey"))
+                  c("layer", "area_code", "gbifID", "sci_name", "family", "year", "basisOfRecord", "datasetKey"))   # v1.2: + gbifID
 rec   <- rec[rec$layer == LAYER, ]
 
 save_t <- function(df, name) { data.table::fwrite(as.data.frame(df), file.path(OUT_DIR, paste0(name, ".csv")))
@@ -175,6 +185,20 @@ mar <- spp |> filter(sci_name %in% pres$sci_name[pres$layer == LAYER & pres$basi
                      is_marine_only %in% TRUE)
 num("2", "marine-only species (combined basis, not in GARD count)", paste(mar$sci_name, collapse = "; "))
 
+# Table 1 shows richness from BOTH range sources (as the mammal report).
+# How far do GARD and IUCN agree on which species reach NCI areas?
+g_set <- unique(pres_r$sci_name)
+i_set <- unique(pres$sci_name[pres$layer == LAYER & pres$basis == "iucn"])
+g_only <- spp |> filter(sci_name %in% setdiff(g_set, i_set))
+i_only <- spp |> filter(sci_name %in% setdiff(i_set, g_set))
+num("2", "species in NCI areas: GARD / IUCN / both", sprintf("%d / %d / %d", length(g_set), length(i_set),
+                                                             length(intersect(g_set, i_set))))
+num("2", "GARD only: no IUCN map / IUCN map misses NCI areas / of which not assessed (NE)",
+    sprintf("%d / %d / %d", sum(!g_only$in_iucn_map %in% TRUE), sum(g_only$in_iucn_map %in% TRUE),
+            sum(g_only$category %in% "NE")))
+num("2", "IUCN only: no GARD map / GARD map misses NCI areas",
+    sprintf("%d / %d", sum(!i_only$in_gard %in% TRUE), sum(i_only$in_gard %in% TRUE)))
+
 #### 3. §2.1 — PER COUNTRY ####
 r_ctry <- pres_r |> distinct(area_country, sci_name)
 o_ctry <- rec |> left_join(area_info |> select(area_code, area_country), by = "area_code") |>
@@ -235,27 +259,92 @@ num("3", "mean records per NCI area", round(mean(rpa$records)))
 num("3", "max records in one area", sprintf("%s (%d)", rpa$name[which.max(rpa$records)], max(rpa$records)))
 num("3", "areas with 0 records", sum(rpa$records == 0))
 
-# Chao2 (incidence) estimated richness for adequate area x group combinations
+# Chao2 (incidence) estimated richness for adequate area x group combinations.
+# v1.2: read from the occurrence output (iNEXT, occ script v1.6); the old
+# closed formula is only a fallback for outputs made before v1.6.
 adq <- as.data.frame(adeq) |> filter(layer == LAYER)
-adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
-                              n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
+if (!"chao2" %in% names(adq)) {
+  message("NOTE: occ_adequacy_area_by_group has no chao2 column - run build_master_data_reptiles_occ_v1.R v1.6 first. Using the old formula.")
+  adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
+                                n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
+}
 t05 <- adq |> filter(adequacy == "adequate") |>
   left_join(area_info |> select(area_code, name, country), by = "area_code") |>
   transmute(detection_group = group, reserve = name, country, observed = n_species_obs,
-            estimated = round(chao2, 1), coverage, records_cells = n_cells) |>
+            estimated = round(chao2, 1), coverage = round(coverage, 2), records_cells = n_cells,
+            completeness_pct = pct(n_species_obs, chao2)) |>
   arrange(detection_group, desc(coverage))
 save_t(t05, "T05_adequate_inventories")
-num("3", "area x group combinations evaluated / adequate",
-    sprintf("%d / %d", n_distinct(adq$area_code) * n_distinct(adq$group), nrow(t05)))
+n_groups <- n_distinct(adq$group)
+num("3", "area x group combinations assessed (185 x groups) / with any record / adequate",
+    sprintf("%d / %d / %d (%s%% of those with records)", n_areas * n_groups, nrow(adq), nrow(t05), pct(nrow(t05), nrow(adq))))
+num("3", "distinct reserves with at least one adequate inventory", n_distinct(t05$reserve))
 num("3", "adequate combinations by group", paste(names(table(t05$detection_group)), table(t05$detection_group),
                                                  collapse = "; "))
+num("3", "adequate combinations by country", paste(names(table(t05$country)), table(t05$country), collapse = "; "))
 num("3", "observed vs estimated in adequate combos",
     sprintf("%d observed of %.0f estimated (%s%%)", sum(t05$observed), sum(t05$estimated),
             pct(sum(t05$observed), sum(t05$estimated))))
+if (exists("packageVersion") && requireNamespace("iNEXT", quietly = TRUE))
+  num("3", "iNEXT version (for Methods)", as.character(packageVersion("iNEXT")))
+
+# v1.2: sensitivity of the adequacy rule (occ script v1.6, section 8b)
+sens_file <- file.path(OCC_DIR, "occ_adequacy_sensitivity.csv")
+if (file.exists(sens_file)) {
+  sens <- as.data.frame(data.table::fread(sens_file, encoding = "UTF-8")) |>
+    left_join(area_info |> select(area_code, name, country), by = "area_code")
+  t05c <- sens |> filter(adequate) |>
+    transmute(detection_group = group, reserve = name, country, observed = n_species_obs, estimated = round(chao2, 1),
+              completeness_pct = round(100 * completeness), coverage = round(coverage, 2),
+              adequate_with_records_le_1km = adequate_strict_coords,
+              adequate_if_observed_ge_70pct = adequate_and_complete) |>
+    arrange(detection_group, desc(coverage))
+  save_t(t05c, "T05c_adequacy_sensitivity")
+  num("3", "sensitivity: adequate / only records <= 1 km / also observed >= 70% of Chao2",
+      sprintf("%d / %d / %d", nrow(t05c), sum(t05c$adequate_with_records_le_1km), sum(t05c$adequate_if_observed_ge_70pct)))
+  drop70 <- t05c |> filter(!adequate_if_observed_ge_70pct)
+  num("3", "inventories that fail the 70% rule (observed / estimated)",
+      paste(sprintf("%s %s %d/%.1f", drop70$reserve, drop70$detection_group, drop70$observed, drop70$estimated), collapse = "; "))
+  all4 <- t05c |> group_by(reserve) |> summarise(n = n(), n70 = sum(adequate_if_observed_ge_70pct), .groups = "drop")
+  num("3", "reserves adequate for every group (all 4) / with the 70% rule",
+      sprintf("%s / %s", paste(all4$reserve[all4$n == n_groups], collapse = "; "),
+              paste(all4$reserve[all4$n70 == n_groups], collapse = "; ")))
+  if ("coord_unc_m" %in% names(as.data.frame(data.table::fread(file.path(OCC_DIR, "occ_records_in_areas.csv"), nrows = 1)))) {
+    unc <- read_tab(OCC_DIR, "occ_records_in_areas", c("layer", "coord_unc_m"))
+    unc <- unc$coord_unc_m[unc$layer == LAYER]
+    num("3", "records in NCI areas: stated precision <= 1 km / no precision stated / > 1 km",
+        sprintf("%s%% / %s%% / %s%%", pct(sum(!is.na(unc) & unc <= 1000), length(unc)), pct(sum(is.na(unc)), length(unc)),
+                pct(sum(!is.na(unc) & unc > 1000), length(unc))))
+  }
+} else message("NOTE: no occ_adequacy_sensitivity.csv - run the occurrence script v1.6 to get T05c.")
+
+# v1.2: records - unique records vs record-area pairs (a record inside two
+# overlapping units, e.g. an ACMUS inside an ACUS, is counted in each unit)
+u_rec <- rec |> distinct(gbifID, .keep_all = TRUE)
+k_rec <- rec |> count(gbifID)
+num("3", "record-area pairs / unique records / records in 2+ overlapping units",
+    sprintf("%s / %s / %d", format(nrow(rec), big.mark = ","), format(nrow(u_rec), big.mark = ","), sum(k_rec$n > 1)))
+top1 <- rpa[which.max(rpa$records), ]
+num("3", "largest unit: share of pairs / of unique records",
+    sprintf("%s: %s%% / %s%%", top1$name, pct(top1$records, nrow(rec)), pct(top1$records, nrow(u_rec))))
+num("3", "record ages (unique records): dated from 2000 on / from 2010 on / undated",
+    sprintf("%s%% of dated / %s%% of dated / %d undated", pct(sum(u_rec$year >= 2000, na.rm = TRUE), sum(!is.na(u_rec$year))),
+            pct(sum(u_rec$year >= 2010, na.rm = TRUE), sum(!is.na(u_rec$year))), sum(is.na(u_rec$year))))
+num("3", "datasets contributing records in NCI areas", n_distinct(rec$datasetKey))
 src <- ifelse(rec$basisOfRecord %in% c("PRESERVED_SPECIMEN", "MATERIAL_CITATION", "MATERIAL_SAMPLE"), "Museum specimens",
        ifelse(rec$datasetKey == INAT_KEY, "iNaturalist", "Other field observations"))
 for (s in c("Museum specimens", "iNaturalist", "Other field observations"))
   num("3", paste("records from", s), sprintf("%d (%s%%)", sum(src == s), pct(sum(src == s), length(src))))
+num("3", "  ... of the specimens: preserved / tissue samples (MATERIAL_SAMPLE) / literature citations",
+    sprintf("%d / %d / %d", sum(rec$basisOfRecord == "PRESERVED_SPECIMEN"), sum(rec$basisOfRecord == "MATERIAL_SAMPLE"),
+            sum(rec$basisOfRecord == "MATERIAL_CITATION")))
+
+# v1.2: the three meanings of "confirmed" (mammal review: say which one)
+same_area <- as.data.frame(otot) |> filter(layer == LAYER)
+num("2.2", "recorded species / predicted & recorded anywhere in NCI areas / recorded inside an area their map covers",
+    sprintf("%d / %d / %d", length(pa_o), sum(pa_r$sci_name %in% pa_o), same_area$predicted_and_recorded))
+num("2.2", "  => never predicted for any NCI area / recorded only outside their mapped areas",
+    sprintf("%d / %d", length(pa_o) - sum(pa_r$sci_name %in% pa_o), length(pa_o) - same_area$predicted_and_recorded))
 
 #### 6. §4 — THREATENED SPECIES ####
 cat_levels <- c("CR", "EN", "VU", "NT", "LC", "DD", "NE")
@@ -266,7 +355,8 @@ t06 <- data.frame(category = cat_levels,
   mutate(ranges_pct = pct(ranges, nrow(pa_r), 1), records_pct = pct(records, length(pa_o), 1))
 t06 <- bind_rows(t06[1:3, ], data.frame(category = "Threatened (CR+EN+VU)", ranges = sum(t06$ranges[1:3]),
                                         records = sum(t06$records[1:3]),
-                                        ranges_pct = sum(t06$ranges_pct[1:3]), records_pct = sum(t06$records_pct[1:3])),
+                                        ranges_pct = pct(sum(t06$ranges[1:3]), nrow(pa_r), 1),        # v1.2 fix
+                                        records_pct = pct(sum(t06$records[1:3]), length(pa_o), 1)),
                  t06[4:7, ])
 save_t(t06, "T06_iucn")
 thr_r <- pa_r$sci_name[pa_r$category %in% THREATENED]

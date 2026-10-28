@@ -1,6 +1,6 @@
 #..............................................................................
 #            NCI BIODIVERSITY DASHBOARD — REPTILE OCCURRENCES (GBIF)
-#                    build_master_data_reptiles_occ_v1.R
+#                 build_master_data_reptiles_occ_v1.R   (v1.6)
 #..............................................................................
 #
 # WHAT THIS DOES (plain language)
@@ -39,6 +39,26 @@
 #   SPECIMEN_MODE back to 'all'.
 # VERSION 1.5 (8 Oct 2026): cache rebuilds itself when the range master is
 #   re-run (new taxonomy backbone).
+# VERSION 1.6 (27 Oct 2026) — SURVEY COVERAGE WITH iNEXT (same fix as the
+#   mammal and amphibian reports). The hand-made coverage formula in section 8
+#   used a "+ 1e-12" shortcut, so when a group had species seen in only one
+#   cell (Q1 > 0) but none in exactly two (Q2 = 0) coverage came out too LOW.
+#   Coverage and the Chao2 estimate now come from the published iNEXT package
+#   (DataInfo + ChaoRichness, incidence_freq), so Methods can cite it.
+#   Checked on the 24 Oct outputs: identical T, U, S, Q1, Q2 in all 241
+#   reserve x group combinations; the same 22 adequate inventories; only
+#   visible change ACMUS Pinas lizards 0.87 -> 0.88. New outputs: chao2 and
+#   completeness columns in occ_adequacy_area_by_group, the records' stated
+#   coordinate uncertainty (coord_unc_m) in occ_records_in_areas,
+#   occ_adequacy_sensitivity.csv (8b) and n_records_since_2000 in
+#   occ_species_by_layer. NEEDS install.packages("iNEXT") once.
+#   No cache rebuild: sections 1-5 are untouched.
+#   The previous file is kept as build_master_data_reptiles_occ_v1_before_inext.R
+# VERSION 1.7 (27 Oct 2026) — same Phrynonax rule as the range master v3.4:
+#   GBIF records of "Phrynonax poecilonotus" from Colombia, Ecuador, Peru and
+#   Bolivia are P. sexcarinatus in the Reptile Database 2026 (181 records).
+#   Applied in section 5 before the country check, and again after the cache
+#   (5e) so an older cache gets the same names.
 #
 # RUN: after build_master_data_reptiles_v3.R (needs its output_v3 files).
 # Edit only SECTION 0. Slow steps are cached like in the master.
@@ -50,6 +70,8 @@
 library(sf)
 library(dplyr)
 library(data.table)
+if (!requireNamespace("iNEXT", quietly = TRUE))
+  stop("v1.6 needs the iNEXT package: run  install.packages(\"iNEXT\")  once, then Source again.")
 
 t_start <- proc.time()
 tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["elapsed"]]), sprintf(...))
@@ -73,6 +95,9 @@ PREDICTED_BASIS   <- "gard"    # predicted list = GARD ranges (as the infographi
 ADEQ_COVERAGE   <- 0.80
 ADEQ_MIN_DETECT <- 20
 ADEQ_MIN_CELLS  <- 5
+# v1.6 sensitivity tests of the adequacy rule (reported in 8b, NEVER applied):
+ADEQ_SENS_MAX_UNC_M        <- 1000   # (a) use only records located to <= 1 km (records with no value are left out)
+ADEQ_SENS_MIN_COMPLETENESS <- 0.70   # (b) also require observed species >= 70% of the Chao2 estimate
 
 # iNaturalist research-grade dataset (blurs threatened species ~20 km)
 INAT_KEY <- "50c9509d-22c7-4a22-a47d-8c48425ef4a7"
@@ -177,6 +202,11 @@ FOSSORIAL_FAMILIES <- c("Amphisbaenidae", "Typhlopidae", "Leptotyphlopidae", "An
 FOSSORIAL_GENERA   <- c("Atractus", "Geophis", "Adelphicos", "Bachia", "Calyptommatus",
                         "Ninia", "Tantilla", "Stenorrhina")
 
+# v1.7 — old names whose modern species depends on the COUNTRY of the record
+# (must match GARD_COUNTRY_RENAMES in the range master)
+COUNTRY_RENAMES <- data.frame(from = "Phrynonax poecilonotus", to = "Phrynonax sexcarinatus",
+                              iso2 = c("CO", "EC", "PE", "BO"), stringsAsFactors = FALSE)
+
 USE_COORD_CLEANER <- TRUE
 FORCE_REREAD      <- FALSE     # TRUE = ignore the cleaned-records cache
 
@@ -261,6 +291,9 @@ gn <- unique(occ[, .(species, family)])
 gn$bn <- fix_name(to_binomial(gn$species, allow_trinomial = TRUE))
 name_xw <- crosswalk_names(gn$bn[!is.na(gn$bn)], gn$family[!is.na(gn$bn)])
 occ[, sci_name := name_xw$sci_name[match(fix_name(to_binomial(species, TRUE)), name_xw$source_name)]]
+# v1.7: country-dependent names BEFORE the country check of 5c (see section 0)
+for (k in seq_len(nrow(COUNTRY_RENAMES)))
+  occ[sci_name == COUNTRY_RENAMES$from[k] & countryCode == COUNTRY_RENAMES$iso2[k], sci_name := COUNTRY_RENAMES$to[k]]
 occ[, category := spp_master$category[match(sci_name, spp_master$sci_name)]]
 
 # ---- 3. uncertainty audit, then filter --------------------------------------
@@ -380,6 +413,17 @@ if (any(ooc_tab$decision == "not reviewed")) {
 }
 }   # end of cache branch
 
+# ---- 5e. names that depend on the record's country (v1.7) ----------------------
+# (already applied inside section 5 when the cache is rebuilt; repeated here so
+#  a cache made before v1.7 gets the same names — running it twice is harmless)
+for (k in seq_len(nrow(COUNTRY_RENAMES))) {
+  i <- which(occ$sci_name == COUNTRY_RENAMES$from[k] & occ$countryCode == COUNTRY_RENAMES$iso2[k])
+  if (length(i)) {
+    occ[i, sci_name := COUNTRY_RENAMES$to[k]]
+    tmsg("  5e %s -> %s in %s: %d records", COUNTRY_RENAMES$from[k], COUNTRY_RENAMES$to[k], COUNTRY_RENAMES$iso2[k], length(i))
+  }
+}
+
 #..............................................................................
 #### 5d. MUSEUM SPECIMENS: trusted / not trusted (v1.2, see section 0) ####
 #..............................................................................
@@ -437,7 +481,8 @@ rec_area <- rbindlist(lapply(names(LAYER_FILES), function(lid) {
   data.table(layer = lid, area_code = poly$area_code[unlist(hits)], row = idx)
 }))
 rec_area <- cbind(rec_area, occ[rec_area$row, .(gbifID, sci_name, family, year, basisOfRecord, rec_class,
-                                                 datasetKey, decimalLatitude, decimalLongitude)])
+                                                 datasetKey, decimalLatitude, decimalLongitude,
+                                                 coord_unc_m = suppressWarnings(as.numeric(coordinateUncertaintyInMeters)))])  # v1.6
 rec_area[, row := NULL]
 
 # ---- 6b. what each specimen mode costs (v1.2) ----------------------------------
@@ -502,11 +547,9 @@ effort <- rec_area[, .(n_records = .N, n_species_recorded = uniqueN(sci_name), n
 #### 8. SURVEY COMPLETENESS BY DETECTION GROUP ("documentation status") ####
 #..............................................................................
 # Sample coverage from incidence data (Chao & Jost 2012): each 1-km cell is a
-# sampling unit; Q1 = species seen in exactly 1 cell, Q2 = in exactly 2.
-# Coverage = 1 - Q1/U * ((T-1)Q1 / ((T-1)Q1 + 2Q2)), U = total incidences.
-# Read: "probability that the next record belongs to a species already seen".
-# 0.8+ with enough detections = the area's fauna for that group is well
-# documented. It is a statement about DOCUMENTATION, not about the animals.
+# sampling unit. Read: "probability that the next record belongs to a species
+# already seen". 0.8+ with enough detections = the area's fauna for that group
+# is well documented. It is a statement about DOCUMENTATION, not the animals.
 grp_of <- function(sci, fam) {
   ord <- rdb$rdb_order[match(sci, rdb$sci_name)]
   genus <- sub(" .*", "", sci)
@@ -518,21 +561,60 @@ grp_of <- function(sci, fam) {
 rec_area[, fam26 := rdb$rdb_family[match(sci_name, rdb$sci_name)]]
 rec_area[, group := grp_of(sci_name, fam26)]
 
+# v1.6: coverage (sample completeness) and Chao2 from iNEXT, incidence data.
+# For one reserve and one group:
+#   T = number of occupied 1-km cells; f = for EACH species, the number of
+#   cells where it was recorded; iNEXT receives c(T, f).
+#   U = sum(f) detections; Q1 / Q2 = species found in exactly 1 / 2 cells
+#   (kept in the table for the report).
+# Coverage is not defined for a single cell (T = 1): NA -> "insufficient".
 coverage_fn <- function(sp, cell) {
-  inc <- unique(data.table(sp, cell))
-  Tn <- uniqueN(inc$cell); U <- nrow(inc)
-  f <- inc[, .N, by = sp]$N; Q1 <- sum(f == 1); Q2 <- sum(f == 2)
-  cov <- if (U == 0 || Tn < 2) NA_real_ else
-    1 - Q1 / U * (((Tn - 1) * Q1) / ((Tn - 1) * Q1 + 2 * Q2 + 1e-12))
-  list(n_species_obs = uniqueN(inc$sp), n_cells = Tn, n_detections = U, Q1 = Q1, Q2 = Q2,
-       coverage = round(cov, 3))
+  inc <- unique(data.table(sp, cell)); Tn <- uniqueN(inc$cell); U <- nrow(inc)
+  f <- inc[, .N, by = sp]$N; Q1 <- sum(f == 1); Q2 <- sum(f == 2); S <- length(f)
+  cov <- NA_real_; chao2 <- NA_real_
+  if (U > 0 && Tn >= 2) {
+    x <- c(Tn, f)
+    cov   <- as.numeric(suppressWarnings(iNEXT::DataInfo(x, datatype = "incidence_freq"))$SC[1])
+    chao2 <- as.numeric(suppressWarnings(iNEXT::ChaoRichness(x, datatype = "incidence_freq"))$Estimator[1])
+  }
+  list(n_species_obs = S, n_cells = Tn, n_detections = U, Q1 = Q1, Q2 = Q2, coverage = cov,
+       chao2 = round(chao2, 2), completeness = if (is.na(chao2) || chao2 <= 0) NA_real_ else round(S / chao2, 3))
 }
+adeq_rule <- function(coverage, n_detections, n_cells)
+  fifelse(n_detections == 0, "no_records",
+  fifelse(!is.na(coverage) & coverage >= ADEQ_COVERAGE & n_detections >= ADEQ_MIN_DETECT & n_cells >= ADEQ_MIN_CELLS,
+          "adequate", fifelse(n_detections >= ADEQ_MIN_DETECT, "partial", "insufficient")))
+tmsg("Survey coverage with iNEXT %s: %s reserve x group combinations ...", as.character(packageVersion("iNEXT")),
+     format(nrow(unique(rec_area[, .(layer, area_code, group)])), big.mark = ","))
 adequacy <- rec_area[, coverage_fn(sci_name, cell), by = .(layer, area_code, group)]
-adequacy[, adequacy := fifelse(n_detections == 0, "no_records",
-                       fifelse(!is.na(coverage) & coverage >= ADEQ_COVERAGE &
-                               n_detections >= ADEQ_MIN_DETECT & n_cells >= ADEQ_MIN_CELLS,
-                               "adequate", fifelse(n_detections >= ADEQ_MIN_DETECT, "partial", "insufficient")))]
+adequacy[, adequacy := adeq_rule(coverage, n_detections, n_cells)]
 save_table(adequacy, "occ_adequacy_area_by_group")
+
+# ---- 8b. sensitivity of the adequacy rule (v1.6; reported, NOT applied) -------
+# (a) Records may lie up to 10 km from the true spot but are placed in 1-km
+#     cells. Re-run with only records located to <= ADEQ_SENS_MAX_UNC_M.
+# (b) Coverage says how likely the NEXT record is a known species; it can be
+#     high while many species are still missing. Also require observed >=
+#     ADEQ_SENS_MIN_COMPLETENESS x Chao2.
+strict <- rec_area[layer == "pa" & !is.na(coord_unc_m) & coord_unc_m <= ADEQ_SENS_MAX_UNC_M]
+adq_strict <- if (nrow(strict)) strict[, coverage_fn(sci_name, cell), by = .(layer, area_code, group)] else
+  data.table(layer = character(), area_code = character(), group = character(), coverage = numeric(),
+             n_detections = integer(), n_cells = integer())
+adq_strict[, adequacy_strict := adeq_rule(coverage, n_detections, n_cells)]
+sens_adq <- merge(adequacy[layer == "pa", .(area_code, group, n_species_obs, chao2, completeness, coverage, n_detections, n_cells,
+                                            adequate = adequacy == "adequate")],
+                  adq_strict[, .(area_code, group, coverage_strict = coverage, n_detections_strict = n_detections,
+                                 n_cells_strict = n_cells, adequate_strict_coords = adequacy_strict == "adequate")],
+                  by = c("area_code", "group"), all.x = TRUE)
+sens_adq[is.na(adequate_strict_coords), adequate_strict_coords := FALSE]
+sens_adq[, adequate_and_complete := adequate & !is.na(completeness) & completeness >= ADEQ_SENS_MIN_COMPLETENESS]
+save_table(sens_adq, "occ_adequacy_sensitivity")
+pa_rec <- rec_area[layer == "pa"]
+message(sprintf(paste0("\nAdequacy sensitivity (NCI areas): %d adequate as published; %d if only records located to <= %s m are used ",
+                       "(%.0f%% of records; %.0f%% have no uncertainty value); %d if observed >= %.0f%% of Chao2 is also required."),
+                sum(sens_adq$adequate), sum(sens_adq$adequate_strict_coords), format(ADEQ_SENS_MAX_UNC_M, big.mark = ","),
+                100 * mean(!is.na(pa_rec$coord_unc_m) & pa_rec$coord_unc_m <= ADEQ_SENS_MAX_UNC_M), 100 * mean(is.na(pa_rec$coord_unc_m)),
+                sum(sens_adq$adequate_and_complete), 100 * ADEQ_SENS_MIN_COMPLETENESS))
 adeq_area <- adequacy[adequacy == "adequate", .(n_groups_adequate = .N), by = .(layer, area_code)]
 
 #..............................................................................
@@ -578,7 +660,8 @@ occ_metrics[is.na(n_groups_adequate), n_groups_adequate := 0L]
 save_table(occ_metrics, "occ_metrics_by_area")
 
 # species level: confirmed in which layers, how many records
-spp_rec <- rec_area[, .(n_records = .N, n_areas = uniqueN(area_code), year_last = yr_max(year)),
+spp_rec <- rec_area[, .(n_records = .N, n_areas = uniqueN(area_code), year_last = yr_max(year),
+                        n_records_since_2000 = sum(year >= 2000, na.rm = TRUE)),        # v1.6
                     by = .(layer, sci_name)]
 save_table(spp_rec, "occ_species_by_layer")
 
