@@ -25,7 +25,7 @@
 #                                   threatened, chytrid-named, range-restricted
 #   T24_climate_threat.csv          species with climate change named as a
 #                                   threat (IUCN 11.x), by group
-#   A1_annex_all_nci_areas.csv      one row per NCI area (all 185): every
+#   A1_annex_all_nci_areas.csv      one row per NCI area (all of them): every
 #                                   headline number, for the report annex
 #   M1_record_funnel.csv            Methods: GBIF records kept at each step
 #   M2_name_corrections.csv         Methods: names corrected (v1.2 rules)

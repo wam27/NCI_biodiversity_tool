@@ -8,15 +8,16 @@
 #       Z:/NCI_2026/Docs/Report_supp/Mammals/report_tables_v2/
 #   (a NEW folder: the old report_tables folder is NOT touched).
 #
-#   BASIS OF THE REPORT (decision of 21 Oct 2026):
-#     - RICHNESS (which species are where): MDD v1.2 species list and range maps.
-#     - RANGE-RESTRICTED: IUCN global range, native + extant polygons only (presence 1, origin 1),
-#       <= 20,000 km2. The KBA rule (IUCN 2019, 25th percentile of the world's mammal ranges) gives
-#       16,925 km2 on IUCN ranges; rounded up to 20,000. The list comes from script 18f
-#       (figures_v2/rr_iucn_species.csv). Species with no IUCN range cannot be classified (own table).
-#     - RANGE RARITY and WEGE: stay on the MDD maps (script 11).
-#     - Counts of range-restricted species per area / layer / country are rebuilt here from the IUCN list;
-#       the MDD-based counts of script 11 are kept in columns *_mdd for comparison only.
+#   BASIS OF THE REPORT - FULL RULE (user decision, 18 Nov 2026):
+#     - MDD v1.2 (species list and range maps) for taxonomy and "what lives where": richness, families,
+#       orders, global responsibility, occurrence names, country endemism (MDD country lists), and the
+#       share of species with no usable Red List status (section 5).
+#     - IUCN ranges (native + extant polygons, presence 1, origin 1) for everything tied to a Red List
+#       status or an IUCN threshold: threatened counts, Red List composition, trends, WEGE, range rarity,
+#       range-restricted species (IUCN range <= 20,000 km2; KBA rule 16,925 rounded up), the AOH map.
+#       A species is "in" an area for these when its IUCN range touches it (mammal_v12_iucn_area_long.csv,
+#       script 19). Range-restricted list: script 18f (figures_v2/rr_iucn_species.csv).
+#     - Regional endemism is no longer computed (user decision 18 Nov 2026).
 #   OCCURRENCES: GBIF records counted only inside the countries where the species is
 #   expected (MDD list or range map); no specimen or observation outside is counted.
 #
@@ -54,7 +55,7 @@
 #     report_numbers.csv         every number quoted in the text, one line each
 #     report_checks.csv          the automatic checks (all must be OK)
 #
-# RUN: after scripts 09, 10, 11, 15, 16 and 18f (restart R first). Edit only SECTION 0.
+# RUN: after scripts 09, 10, 19, 11, 15, 16 and 18f (restart R first). Edit only SECTION 0.
 # HOW: source("mammal_v2_17_report_tables.R")   Takes about one minute.
 # Send me  mammal_v2_17_report_tables_log.txt  (v2 folder).
 # =============================================================================
@@ -75,10 +76,13 @@ NCI_COUNTRIES <- c("Colombia", "Ecuador", "Peru", "Bolivia", "Mexico")
 LAYERS <- c("pa", "programs", "potenciales", "country", "wdpa", "kba")
 LAY_LAB <- c(pa = "NCI Protected Areas", programs = "NCI Programs", potenciales = "Projected 2030",
              country = "Five-country total", wdpa = "WDPA network", kba = "Key Biodiversity Areas")
-# values the earlier runs gave (regression test: if any changes, the checks say so)
+# values the earlier runs gave (regression test: if any changes, the checks say so).
+# 12 Nov 2026: the six record numbers below were updated to the run on the NEW layers (190 NCI areas);
+# the species numbers (815, 54, 13 ...) did not change.
+# 18 Nov 2026 (full rule): threatened and range-restricted are now counted on the IUCN ranges (67 and 44).
 EXPECT <- c(pa_species = 815, pa_families = 54, pa_orders = 13, pa_terrestrial = 783, pa_freshwater = 3,
-            pa_marine = 29, pa_threatened = 77, pa_restricted = 67, pa_records = 16771,
-            pa_species_recorded = 382, pa_species_both = 317, pa_species_confirmed = 363, pa_zero_record_areas = 70, pa_areas_with_records = 115)
+            pa_marine = 29, pa_threatened = 67, pa_restricted = 44, pa_records = 16963,
+            pa_species_recorded = 385, pa_species_both = 319, pa_species_confirmed = 366, pa_zero_record_areas = 72, pa_areas_with_records = 118)
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 LOG <- file.path(IN, "mammal_v2_17_report_tables_log.txt")
@@ -121,6 +125,9 @@ main <- function() {
   rec  <- as.data.table(read_parquet(file.path(IN, "mammal_v12_occ_clean.parquet"),
             col_select = c("rid", "id12", "name12", "countryCode", "year", "basisOfRecord", "dataset")))
   ina  <- as.data.table(read_parquet(file.path(IN, "mammal_v12_occ_in_areas.parquet"))); ina[, area_code := as.character(area_code)]
+  if (!file.exists(file.path(IN, "mammal_v12_iucn_area_long.csv"))) stop("mammal_v12_iucn_area_long.csv not found: run script 19, then 11, then this one.")
+  il   <- rd("mammal_v12_iucn_area_long.csv")                 # IUCN basis: species x area (script 19)
+  isp  <- rd("mammal_v12_iucn_species.csv")
   cat(sprintf("species-area rows %s | areas in metrics %s | clean records %s | record-area pairs %s\n",
               fmt(nrow(lg)), fmt(nrow(met)), fmt(nrow(rec)), fmt(nrow(ina))))
 
@@ -130,16 +137,8 @@ main <- function() {
   rrl[, rr := rr_iucn_20k %in% c(TRUE, "TRUE", 1)]
   rr_ids <- rrl$id12[rrl$rr]
   cat(sprintf("IUCN list: %d species classified restricted (<= %s km2), %d without an IUCN range\n", length(rr_ids), fmt(THRESHOLD_KM2), sum(rrl$no_iucn_range %in% c(TRUE, "TRUE", 1))))
-  lg_rr <- lg[id12 %in% rr_ids]
-  mlay[, range_restricted_mdd := range_restricted]
-  mlay[, range_restricted := vapply(layer, function(L) as.integer(uniqueN(lg_rr[layer == L, id12])), 1L)]
-  met[, n_range_restricted_mdd := n_range_restricted]
-  met[, n_range_restricted := 0L]
-  cnt <- lg_rr[, .(k = uniqueN(id12)), by = .(layer, area_code)]
-  met[cnt, n_range_restricted := i.k, on = c("layer", "area_code")]
-  mctr[, range_restricted_mdd := range_restricted]
-  cnt_c <- merge(lg_rr[layer == "pa", .(area_code, id12)], met[layer == "pa", .(area_code, pais)], by = "area_code")[, .(k = uniqueN(id12)), by = pais]
-  mctr[, range_restricted := 0L]; mctr[cnt_c, range_restricted := i.k, on = "pais"]
+  # 18 Nov 2026: per-area / layer / country counts of threatened and range-restricted species now come from
+  # script 11 on the IUCN ranges (metrics_by_area, metrics_by_layer, metrics_pa_by_country). Nothing is overwritten here.
 
   #### 2. SPECIES TABLE (one row per species that touches any layer) ####
   sp <- b[id12 %in% lg$id12]
@@ -153,7 +152,6 @@ main <- function() {
   cl <- lapply(sp$countryDistribution, function(s) if (is.na(s) || !nzchar(s)) character(0) else
         unique(trimws(gsub("\\?", "", unlist(strsplit(s, "\\|"))))))
   sp[, endemic_country := endemic_nci %in% TRUE]
-  sp[, endemic_regional := vapply(cl, function(v) length(v) > 0 && all(v %in% NCI_COUNTRIES), TRUE)]
   sp[, endemic_in := ifelse(endemic_country, vapply(cl, function(v) if (length(v)) v[1] else NA_character_, ""), NA_character_)]
   sp[, threatened := category %in% THREAT & !(status_basis %in% "not_linked")]
   sp[, restricted := realm_class != "marine" & id12 %in% rr_ids]                      # IUCN native-extant range <= 20,000 km2
@@ -162,49 +160,57 @@ main <- function() {
   sp[, map_conflict := !(in_nci_country %in% TRUE)]
   sp[, assessed := cat_group %in% c("CR", "EN", "VU", "NT", "LC", "DD")]
 
-  set_of <- function(l) unique(lg[layer == l, id12])
-  pa_ids <- set_of("pa"); pa <- sp[id12 %in% pa_ids]
+  set_of   <- function(l) unique(lg[layer == l, id12])          # MDD maps
+  set_iucn <- function(l) unique(il[layer == l, id12])          # IUCN ranges
+  pa_ids <- set_of("pa"); pa <- sp[id12 %in% pa_ids]             # MDD: richness, families, endemism, documentation
+  pa_i_ids <- set_iucn("pa"); pi <- sp[id12 %in% pa_i_ids]       # IUCN: threatened, Red List, trends, range-restricted
   rec_pa <- merge(ina[layer == "pa", .(rid, area_code)], rec, by = "rid")   # one row per record x area (a record can touch 2 overlapping areas)
   rec_u  <- rec_pa[!duplicated(rid)]                                          # one row per record (used for counts of records)
   rec_ids <- unique(rec_pa$id12)
   pa[, recorded := id12 %in% rec_ids]
+  pi[, recorded := id12 %in% rec_ids]
+  sp[, recorded_nci := id12 %in% rec_ids]
   pm <- met[layer == "pa"]; pm[, name := nice_area(norm_name)]
   n_areas <- nrow(pm)
-  cat(sprintf("species in the protected areas: %d | recorded in them: %d | areas: %d\n", nrow(pa), sum(pa$recorded), n_areas))
+  cat(sprintf("species in the protected areas: MDD %d | IUCN ranges %d | recorded in them: %d | areas: %d\n", nrow(pa), nrow(pi), sum(pa$recorded), n_areas))
 
   #### 3. CHECKS (regression: these must all be OK) ####
   got <- c(pa_species = nrow(pa), pa_families = uniqueN(pa$family), pa_orders = uniqueN(pa$order),
            pa_terrestrial = sum(pa$realm_class == "terrestrial"), pa_freshwater = sum(pa$realm_class == "freshwater"),
-           pa_marine = sum(pa$realm_class == "marine"), pa_threatened = sum(pa$threatened),
-           pa_restricted = sum(pa$restricted), pa_records = nrow(rec_u),
+           pa_marine = sum(pa$realm_class == "marine"), pa_threatened = sum(pi$threatened),
+           pa_restricted = sum(pi$restricted), pa_records = nrow(rec_u),
            pa_species_recorded = uniqueN(rec_pa$id12), pa_species_both = uniqueN(merge(unique(lg[layer == "pa", .(area_code, id12)]), unique(rec_pa[, .(area_code, id12)]), by = c("area_code", "id12"))$id12),
            pa_species_confirmed = sum(pa$recorded),
            pa_zero_record_areas = sum(eff[layer == "pa", n_records] == 0),
            pa_areas_with_records = sum(eff[layer == "pa", n_records] > 0))
   for (k in names(EXPECT)) chk(paste("protected areas:", k), got[[k]] == EXPECT[[k]], sprintf("got %s, expected %s", got[[k]], EXPECT[[k]]))
   for (L in LAYERS) {
-    s <- sp[id12 %in% set_of(L)]; ml <- mlay[layer == L]; ot <- otot[layer == L]
+    s <- sp[id12 %in% set_of(L)]; si <- sp[id12 %in% set_iucn(L)]; ml <- mlay[layer == L]; ot <- otot[layer == L]
     chk(paste(L, ": species = metrics_by_layer"), nrow(s) == ml$species, sprintf("%d vs %d", nrow(s), ml$species))
     chk(paste(L, ": species = occurrence layer totals"), nrow(s) == ot$species_predicted, sprintf("%d vs %d", nrow(s), ot$species_predicted))
-    chk(paste(L, ": Red List groups add up"), (ml$threatened + ml$DD + ml$NE + sum(s$cat_group %in% c("NT", "LC")) + sum(s$cat_group %in% "unknown")) == ml$species)
-    chk(paste(L, ": range-restricted (IUCN list) = layer count"), sum(s$restricted) == ml$range_restricted, sprintf("%d vs %d (MDD basis of script 11: %d)", sum(s$restricted), ml$range_restricted, ml$range_restricted_mdd))
+    chk(paste(L, ": Red List groups of the MDD species add up"), (ml$CR + ml$EN + ml$VU + ml$DD + ml$NE + sum(s$cat_group %in% c("NT", "LC")) + sum(s$cat_group %in% "unknown")) == ml$species)
+    chk(paste(L, ": range-restricted (IUCN list x IUCN ranges) = layer count"), sum(si$restricted) == ml$range_restricted, sprintf("%d vs %d (old MDD basis: %d)", sum(si$restricted), ml$range_restricted, ml$range_restricted_mdd))
+    chk(paste(L, ": threatened (IUCN ranges) = layer count"), sum(si$threatened) == ml$threatened, sprintf("%d vs %d (old MDD basis: %d)", sum(si$threatened), ml$threatened, ml$threatened_mdd))
     chk(paste(L, ": non-marine + marine = species"), ml$nonmarine + ml$marine == ml$species)
   }
   chk("records in PAs: effort table = join", sum(eff[layer == "pa", n_records]) == nrow(rec_pa), sprintf("%d vs %d", sum(eff[layer == "pa", n_records]), nrow(rec_pa)))
   chk("no species of the 815 is extinct or domestic", sum(pa$extinct %in% 1 | pa$domestic %in% 1) == 0)
   chk("every restricted species has an IUCN range <= threshold", all(rrl$iucn_range_km2[rrl$rr] <= THRESHOLD_KM2, na.rm = TRUE) && !anyNA(rrl$iucn_range_km2[rrl$rr]))
   chk("IUCN list: 200 restricted in the five countries (script 18f)", sum(sp$restricted[sp$id12 %in% set_of("country")]) == 200, sum(sp$restricted[sp$id12 %in% set_of("country")]))
-  chk("NCI-area counts per area add up to the list", max(met[layer == "pa", n_range_restricted]) <= sum(pa$restricted))
+  chk("NCI-area counts per area add up to the list", max(met[layer == "pa", n_range_restricted]) <= sum(pi$restricted))
+  chk("range-restricted list of 18f = IUCN ranges of script 19", setequal(rr_ids, isp$id12[isp$rr_iucn_20k %in% c(TRUE, "TRUE", 1) & isp$realm_class != "marine"]),
+      "if this fails, run 18f again after 19 (both must measure the same IUCN polygons)")
   chk("species per PA country add up (union <= sum)", sum(mctr$species) >= nrow(pa))
 
   #### 4. SECTION 2 - DIVERSITY ACROSS LAYERS ####
   cat("\n===== Section 2 =====\n")
   t01 <- merge(mlay, otot[, .(layer, species_recorded, species_both, records, areas_with_records, precision, recovery)], by = "layer")
   t01[, layer_name := LAY_LAB[layer]]
-  nar <- met[, .N, by = layer]                      # number of units per layer (185, 14, 62, 5, 3,474, 889)
+  nar <- met[, .N, by = layer]                      # number of units per layer (190, 10, 57, 5, 3,605, 889)
   # species_recorded_same_area = predicted AND recorded in the same area (basis of precision and recovery)
-  t01 <- t01[match(LAYERS, layer), .(layer_name, areas = nar$N[match(layer, nar$layer)], species, nonmarine, marine, threatened, DD, NE,
-                                     endemic_country, endemic_regional, range_restricted, species_recorded,
+  # species, nonmarine, marine, DD, NE, endemic_country: MDD | species_iucn, threatened, range_restricted: IUCN ranges
+  t01 <- t01[match(LAYERS, layer), .(layer_name, areas = nar$N[match(layer, nar$layer)], species, species_iucn, nonmarine, marine, threatened, DD, NE,
+                                     endemic_country, range_restricted, species_recorded,
                                      species_recorded_same_area = species_both, records, areas_with_records, precision, recovery)]
   save_t(t01, "T01_layers")
   fam <- sort(table(pa$family_lab), decreasing = TRUE); ord <- sort(table(pa$order_lab), decreasing = TRUE)
@@ -317,57 +323,92 @@ main <- function() {
   #### 6. SECTION 4 - RED LIST ####
   cat("\n===== Section 4 =====\n")
   lv <- c("CR", "EN", "VU", "NT", "LC", "DD", "NE", "unknown")
-  t06 <- data.table(category = lv, ranges = as.integer(table(factor(pa$cat_group, lv))),
-                    records = as.integer(table(factor(pa$cat_group[pa$recorded], lv))))
-  t06[, `:=`(ranges_pct = pct(ranges, nrow(pa), 1), records_pct = pct(records, sum(pa$recorded), 1))]
+  # ranges  = species whose IUCN range touches an NCI area (IUCN basis, full rule)
+  # records = all species recorded in NCI areas (occurrences; category from the IUCN link)
+  rsp <- sp[recorded_nci == TRUE, .(id12, name12, cat_group, threatened)]
+  # 19 Nov 2026: a recorded species can be missing from the range-based species table (e.g. Marmosa demerarae,
+  # recorded in NCI areas but with no MDD range in any layer). Add it so the records column covers all recorded
+  # species; its category is the IUCN status that MDD reports for it (NE when none).
+  rx <- b[id12 %in% setdiff(rec_ids, sp$id12)]
+  if (nrow(rx)) {
+    rx[, cat_group := fifelse(iucnStatus_mdd %in% c("CR", "EN", "VU", "NT", "LC", "DD"), iucnStatus_mdd, "NE")]
+    rx[, threatened := cat_group %in% c("CR", "EN", "VU")]
+    cat(sprintf("recorded species added to the records column (no range in any layer): %s\n",
+                paste0(rx$name12, " (", rx$cat_group, ")", collapse = ", ")))
+    rsp <- rbind(rsp, rx[, .(id12, name12, cat_group, threatened)])
+  }
+  t06 <- data.table(category = lv, ranges = as.integer(table(factor(pi$cat_group, lv))),
+                    records = as.integer(table(factor(rsp$cat_group, lv))))
+  t06[, `:=`(ranges_pct = pct(ranges, nrow(pi), 1), records_pct = pct(records, nrow(rsp), 1))]
   t06 <- rbind(t06[1:3], data.table(category = "Threatened (CR+EN+VU)", ranges = sum(t06$ranges[1:3]), records = sum(t06$records[1:3]),
         ranges_pct = sum(t06$ranges_pct[1:3]), records_pct = sum(t06$records_pct[1:3])), t06[4:8])
-  t06 <- t06[!(category == "unknown" & ranges == 0)]
+  t06 <- t06[!(category == "unknown" & ranges == 0 & records == 0)]
+  chk("T06 records column covers every recorded species", sum(t06$records[t06$category != "Threatened (CR+EN+VU)"]) == length(rec_ids))
   save_t(t06, "T06_iucn")
-  num("4", "threatened (CR+EN+VU) predicted / confirmed", sprintf("%d / %d (%s%%)", sum(pa$threatened), sum(pa$threatened & pa$recorded),
-      pct(sum(pa$threatened & pa$recorded), sum(pa$threatened))))
-  num("4", "CR / EN / VU predicted", sprintf("%d / %d / %d", sum(pa$cat_group == "CR"), sum(pa$cat_group == "EN"), sum(pa$cat_group == "VU")))
-  num("4", "threatened non-marine / marine", sprintf("%d / %d", sum(pa$threatened & pa$realm_class != "marine"), sum(pa$threatened & pa$realm_class == "marine")))
-  num("4", "threatened whose assessment covers a broader species concept", sum(pa$threatened & pa$status_basis %in% "assessed_broader_concept"))
-  num("4", "share of predicted species with NO usable status (NE or not linked)", sprintf("%d (%s%%)", sum(pa$cat_group %in% c("NE", "unknown")), pct(sum(pa$cat_group %in% c("NE", "unknown")), nrow(pa), 1)))
-  num("4", "Data Deficient", sum(pa$cat_group == "DD"))
-  num("4", "threatened species recorded: CR / EN / VU", sprintf("%d / %d / %d", sum(pa$recorded & pa$cat_group == "CR"), sum(pa$recorded & pa$cat_group == "EN"), sum(pa$recorded & pa$cat_group == "VU")))
+  num("4", "species whose IUCN range touches an NCI area (basis of section 4)", nrow(pi))
+  num("4", "threatened (CR+EN+VU) on IUCN ranges / of them recorded in NCI areas", sprintf("%d / %d (%s%%)", sum(pi$threatened), sum(pi$threatened & pi$recorded),
+      pct(sum(pi$threatened & pi$recorded), sum(pi$threatened))))
+  num("4", "CR / EN / VU on IUCN ranges", sprintf("%d / %d / %d", sum(pi$cat_group == "CR"), sum(pi$cat_group == "EN"), sum(pi$cat_group == "VU")))
+  num("4", "threatened non-marine / marine", sprintf("%d / %d", sum(pi$threatened & pi$realm_class != "marine"), sum(pi$threatened & pi$realm_class == "marine")))
+  num("4", "threatened whose assessment covers a broader species concept", sum(pi$threatened & pi$status_basis %in% "assessed_broader_concept"))
+  num("4", "comparison: threatened on the MDD maps (old basis)", sum(pa$threatened))
+  num("4", "threatened species recorded in NCI areas (any, occurrences)", sum(rsp$threatened))
+  num("5", "MDD species of NCI areas with NO IUCN assessment (NE or not linked)", sprintf("%d (%s%%)", sum(pa$cat_group %in% c("NE", "unknown")), pct(sum(pa$cat_group %in% c("NE", "unknown")), nrow(pa), 1)))
+  num("5", "MDD species of NCI areas that are Data Deficient", sum(pa$cat_group == "DD"))
+  num("4", "threatened species on IUCN ranges also recorded: CR / EN / VU", sprintf("%d / %d / %d", sum(pi$recorded & pi$cat_group == "CR"), sum(pi$recorded & pi$cat_group == "EN"), sum(pi$recorded & pi$cat_group == "VU")))
 
   pm[, wege_rank := frank(-wege, ties.method = "min")]; pm[, rr_rank := frank(-range_rarity, ties.method = "min")]
   rc <- eff[layer == "pa", .(area_code, n_species_recorded, n_records)]
   mk_top <- function(col) { x <- merge(pm, rc, by = "area_code", all.x = TRUE)[order(-get(col))][1:10]
-    x[, .(nci_area = name, country = pais, area_km2 = round(area_km2), species = richness, species_recorded = n_species_recorded,
-          threatened = n_threatened, range_restricted = n_range_restricted, range_rarity = signif(range_rarity, 3), wege = round(wege, 3))] }
+    x[, .(nci_area = name, country = pais, area_km2 = round(area_km2), species = richness, species_iucn = richness_iucn, species_recorded = n_species_recorded,
+          threatened = n_threatened, range_restricted = n_range_restricted, range_rarity = signif(range_rarity, 3), wege = signif(wege, 3),
+          wege_x100 = round(100 * wege, 2), wege_top1_pct = if ("wege_top1_pct" %in% names(x)) wege_top1_pct else NA_real_,
+          wege_mdd_rank = if ("wege_mdd" %in% names(x)) frank(-pm$wege_mdd, ties.method = "min")[match(area_code, pm$area_code)] else NA_integer_,
+          wege_threatened_only = if ("wege_threatened" %in% names(x)) signif(wege_threatened, 3) else NA_real_,
+          wege_share_dd_pct = if ("wege_share_dd_pct" %in% names(x)) wege_share_dd_pct else NA_real_,
+          wege_top_species = if ("wege_top_species" %in% names(x)) wege_top_species else NA_character_)] }
   t07a <- mk_top("range_rarity"); t07b <- mk_top("wege")
   save_t(t07a, "T07a_top10_range_rarity"); save_t(t07b, "T07b_top10_wege")
   num("4.1", "top 3 areas by range rarity", paste(t07a$nci_area[1:3], collapse = "; "))
-  num("4.1", "top 3 areas by WEGE", paste(sprintf("%s (%.3f)", t07b$nci_area[1:3], t07b$wege[1:3]), collapse = "; "))
+  num("4.1", "top 3 areas by WEGE", paste(sprintf("%s (%.3g)", t07b$nci_area[1:3], t07b$wege[1:3]), collapse = "; "))
   num("4.1", "areas in both top-10 lists", sum(t07a$nci_area %in% t07b$nci_area))
+  if ("wege_threatened" %in% names(pm)) {
+    num("4.1", "WEGE weights", "Farooq et al. 2020 exact, on IUCN ranges: sqrt(1/whole IUCN global range km2) x weight; CR .9688, EN .4276, VU .0513, NT .0071, LC .0009, DD = VU")
+    num("4.1", "Spearman WEGE vs unit area (NCI PAs)", sprintf("%.2f", cor(pm$wege, pm$area_km2, method = "spearman")))
+    num("4.1", "Spearman WEGE on IUCN ranges vs on MDD maps / top-10 shared", sprintf("%.2f / %d", cor(pm$wege, pm$wege_mdd, method = "spearman"),
+        length(intersect(pm[order(-wege)][1:10, area_code], pm[order(-wege_mdd)][1:10, area_code]))))
+    num("4.1", "top-10 WEGE areas: share of the score from their single top species (%)", paste(sprintf("%s %s", t07b$nci_area, t07b$wege_top1_pct), collapse = "; "))
+    num("4.1", "Spearman, full WEGE vs threatened-only WEGE (NCI PAs)", sprintf("%.2f", cor(pm$wege, pm$wege_threatened, method = "spearman")))
+    num("4.1", "top-10 areas shared, full vs threatened-only WEGE",
+        length(intersect(pm[order(-wege)][1:10, area_code], pm[order(-wege_threatened)][1:10, area_code])))
+    num("4.1", "median % of an area's WEGE from Data Deficient species (PAs with WEGE > 0)",
+        round(median(pm[wege > 0, wege_share_dd_pct], na.rm = TRUE), 1))
+  }
   num("4.1", "Spearman, range rarity vs WEGE / vs range-restricted count (NCI PAs)",
       sprintf("%.2f / %.2f", cor(pm$range_rarity, pm$wege, method = "spearman"), cor(pm$range_rarity, pm$n_range_restricted, method = "spearman")))
-  rr_cat <- pa[restricted == TRUE, .N, by = cat_group]
+  rr_cat <- pi[restricted == TRUE, .N, by = cat_group]
   num("4.1", "why WEGE misses the rarest species: range-restricted species by Red List group", paste(sprintf("%s %d", rr_cat$cat_group, rr_cat$N), collapse = "; "))
   num("4.1", "range-restricted species that are DD or not assessed",
-      sprintf("%d of %d (%s%%)", sum(pa$restricted & pa$cat_group %in% c("DD", "NE", "unknown")), sum(pa$restricted),
-              pct(sum(pa$restricted & pa$cat_group %in% c("DD", "NE", "unknown")), sum(pa$restricted))))
+      sprintf("%d of %d (%s%%)", sum(pi$restricted & pi$cat_group %in% c("DD", "NE", "unknown")), sum(pi$restricted),
+              pct(sum(pi$restricted & pi$cat_group %in% c("DD", "NE", "unknown")), sum(pi$restricted))))
   num("4.1", "most threatened species in one area (all areas tied at the maximum)", sprintf("%s (%d)", paste(pm$name[pm$n_threatened == max(pm$n_threatened)], collapse = "; "), max(pm$n_threatened)))
   num("4.1", "richest area (all areas tied at the maximum)", sprintf("%s (%d)", paste(pm$name[pm$richness == max(pm$richness)], collapse = "; "), max(pm$richness)))
   num("4.1", "records that touch two overlapping NCI areas (counted once in the totals)", nrow(rec_pa) - nrow(rec_u))
 
-  t08 <- pa[assessed == TRUE, .(present = .N, threatened = sum(threatened), CR = sum(cat_group == "CR"), EN = sum(cat_group == "EN"),
+  t08 <- pi[assessed == TRUE, .(present = .N, threatened = sum(threatened), CR = sum(cat_group == "CR"), EN = sum(cat_group == "EN"),
                                 VU = sum(cat_group == "VU")), by = .(family = family_lab)]
   t08[, pct := pct(threatened, present)]; t08 <- t08[threatened > 0][order(-pct, -threatened)]; save_t(t08, "T08_threat_by_family")
-  t08b <- pa[, .(present = .N, assessed = sum(assessed), threatened = sum(threatened), data_deficient = sum(cat_group == "DD"),
+  t08b <- pi[, .(present = .N, assessed = sum(assessed), threatened = sum(threatened), data_deficient = sum(cat_group == "DD"),
                  not_assessed = sum(!assessed)), by = .(order = order_lab)]
   t08b[, pct_threatened_of_assessed := pct(threatened, assessed)]; t08b <- t08b[order(-threatened)]; save_t(t08b, "T08b_threat_by_order")
   num("4.2", "families with at least one threatened species", nrow(t08))
   num("4.2", "most threatened families (count)", paste(sprintf("%s %d", t08[order(-threatened)]$family[1:5], t08[order(-threatened)]$threatened[1:5]), collapse = "; "))
-  num("4.2", "share of assessed species that are threatened", sprintf("%d of %d (%s%%)", sum(pa$threatened), sum(pa$assessed), pct(sum(pa$threatened), sum(pa$assessed))))
+  num("4.2", "share of assessed species that are threatened (IUCN ranges)", sprintf("%d of %d (%s%%)", sum(pi$threatened), sum(pi$assessed), pct(sum(pi$threatened), sum(pi$assessed))))
 
-  if (any(!is.na(pa$trend) & pa$trend != "")) {
+  if (any(!is.na(pi$trend) & pi$trend != "")) {
     # ranges = assessed species predicted in NCI areas; records = the same species that are also confirmed by a record in an NCI area
     # (pa$recorded). Percentages use their own column total (ranges_pct of all assessed predicted; records_pct of all assessed confirmed).
-    t09 <- pa[assessed == TRUE, .(ranges = .N, records = sum(recorded)), by = .(trend = ifelse(is.na(trend) | trend == "", "Unknown", trend))]
+    t09 <- pi[assessed == TRUE, .(ranges = .N, records = sum(recorded)), by = .(trend = ifelse(is.na(trend) | trend == "", "Unknown", trend))]
     t09[, `:=`(ranges_pct = pct(ranges, sum(ranges), 1), records_pct = pct(records, sum(records), 1))]
     t09 <- t09[order(-ranges)]; save_t(t09, "T09_trends")
     num("4.3", "population trend of assessed species", paste(sprintf("%s %d", t09$trend, t09$ranges), collapse = "; "))
@@ -375,11 +416,13 @@ main <- function() {
   } else cat("   (no population_trend column in the IUCN link table: T09 skipped)\n")
 
   #### 7. SECTION 5 - ASSESSMENT GAPS ####
-  rr <- pa[restricted == TRUE]
-  gap_row <- function(x, lab) data.table(set = lab, species = nrow(x), not_assessed_NE = sum(x$cat_group %in% c("NE", "unknown")),
-        data_deficient = sum(x$cat_group == "DD"), threatened = sum(x$threatened), least_concern = sum(x$cat_group == "LC"),
-        near_threatened = sum(x$cat_group == "NT"))
-  t10 <- rbind(gap_row(pa, "All predicted species"), gap_row(pa[realm_class != "marine"], "Non-marine species"), gap_row(rr, "Range-restricted species"))
+  rr <- pi[restricted == TRUE]                      # range-restricted: IUCN range <= 20,000 km2 AND IUCN range touches an NCI area
+  # MDD rows show only the assessment gap (NE, DD): threatened counts belong to the IUCN basis (section 4)
+  gap_row <- function(x, lab, status = TRUE) data.table(set = lab, species = nrow(x), not_assessed_NE = sum(x$cat_group %in% c("NE", "unknown")),
+        data_deficient = sum(x$cat_group == "DD"), threatened = if (status) sum(x$threatened) else NA_integer_,
+        least_concern = if (status) sum(x$cat_group == "LC") else NA_integer_, near_threatened = if (status) sum(x$cat_group == "NT") else NA_integer_)
+  t10 <- rbind(gap_row(pa, "All predicted species (MDD)", FALSE), gap_row(pa[realm_class != "marine"], "Non-marine species (MDD)", FALSE),
+               gap_row(rr, "Range-restricted species (IUCN ranges)"))
   t10[, no_usable_status_pct := pct(not_assessed_NE + data_deficient, species)]; save_t(t10, "T10_assessment_gaps")
   if ("is_outdated" %in% names(lk))
     num("5", "assessments flagged outdated (predicted species)", sum(lk$is_outdated[match(pa$id12, lk$id12)] %in% c(TRUE, 1, "TRUE")))
@@ -393,24 +436,25 @@ main <- function() {
   num("6.1", "country-endemic species predicted / confirmed in NCI areas", sprintf("%d / %d", nrow(en), sum(en$recorded)))
   num("6.1", "country-endemics by country", paste(sprintf("%s %d", names(table(en$endemic_in)), table(en$endemic_in)), collapse = "; "))
   num("6.1", "country-endemics across the five countries (share in NCI areas)", sprintf("%d (%s%%)", nrow(c5), pct(nrow(en), nrow(c5))))
-  num("6.1", "regional endemics (all MDD countries inside the five): predicted in NCI areas", sum(pa$endemic_regional))
-  num("6.1", "endemic species that are threatened", sum(en$threatened))
+  num("6.1", "country-endemic species (MDD) whose IUCN category is threatened", sum(en$threatened))
   t11 <- pm[order(-n_endemic_country)][1:10, .(nci_area = name, country = pais, species = richness, endemics = n_endemic_country)]
   save_t(t11, "T11_endemic_areas")
 
   num("6.2", "range-restriction threshold (km2) and rule", sprintf("%s km2 of IUCN global range (native, extant polygons only); KBA rule = 25th percentile of the world's mammal ranges = 16,925 km2 (about 27,600 without Data Deficient species), rounded to 20,000", fmt(THRESHOLD_KM2)))
-  num("6.2", "source split", "MDD v1.2 for richness, range rarity and WEGE; IUCN range for range-restriction and the habitat (AOH) map")
+  num("6.2", "source split (full rule, 18 Nov 2026)", "MDD v1.2 for richness, families, endemism and occurrences; IUCN ranges for threatened, Red List, WEGE, range rarity, range-restriction and the habitat (AOH) map")
   num("6.2", "range-restricted species, five countries (IUCN rule)", sum(sp$restricted[sp$id12 %in% set_of("country")]))
   # threshold sensitivity on the IUCN ranges (NCI-area species with a measured range)
   ths <- c(10000, 15000, 16925, 20000, 30000, 50000)
-  nci_r <- rrl[in_nci_areas %in% c(TRUE, "TRUE", 1) & !is.na(iucn_range_km2)]
+  nci_r <- rrl[id12 %in% pa_i_ids & !is.na(iucn_range_km2)]           # IUCN range touches an NCI area
   sens_iucn <- data.table(threshold_km2 = ths, restricted_NCI_species = vapply(ths, function(t) sum(nci_r$iucn_range_km2 <= t), 1L))
   save_t(sens_iucn, "T12d_threshold_sensitivity_iucn")
   num("6.2", "sensitivity (IUCN range) restricted NCI species at 10k / 15k / 16,925 / 20k / 30k / 50k", paste(sens_iucn$restricted_NCI_species, collapse = " / "))
   old_set <- pa[restricted_old_mdd == TRUE]
   num("6.2", "comparison: first-draft rule (MDD map <= 30,000 km2) gave", nrow(old_set))
-  num("6.2", "... in both rules / only IUCN / only old MDD rule", sprintf("%d / %d / %d", sum(pa$restricted & pa$restricted_old_mdd), sum(pa$restricted & !pa$restricted_old_mdd), sum(!pa$restricted & pa$restricted_old_mdd)))
-  un <- rrl[in_nci_areas %in% c(TRUE, "TRUE", 1) & no_iucn_range %in% c(TRUE, "TRUE", 1)]
+  num("6.2", "... in both rules / only the IUCN rule / only the old MDD rule", sprintf("%d / %d / %d", length(intersect(rr$id12, old_set$id12)),
+      length(setdiff(rr$id12, old_set$id12)), length(setdiff(old_set$id12, rr$id12))))
+  num("6.2", "comparison: IUCN-range list (<= 20,000 km2) placed in NCI areas by the MDD maps (the report before 18 Nov)", sum(pa$restricted))
+  un <- rrl[id12 %in% pa_ids & no_iucn_range %in% c(TRUE, "TRUE", 1)]  # no IUCN range: only the MDD map can place them in NCI areas
   num("6.2", "NCI-area species that cannot be classified (no IUCN range: not linked, or no native-extant polygon)", nrow(un))
   num("6.2", "... of which the MDD map is <= 20,000 km2", sum(un$mdd_le_20k_unassessable %in% c(TRUE, "TRUE", 1)))
   t12e <- merge(un[, .(id12, name12)], pa[, .(id12, family = family_lab, iucn_group = cat_group, mdd_map_km2 = round(map_area_km2), recorded_in_nci_areas = recorded)], by = "id12")
@@ -422,13 +466,14 @@ main <- function() {
   t12 <- rbind(rr[, .(species = .N), by = .(group = paste("order:", order_lab))][order(-species)],
                rr[, .(species = .N), by = .(group = paste("family:", family_lab))][order(-species)][1:8])
   t12[, pct := pct(species, nrow(rr))]; save_t(t12, "T12_range_restricted")
-  rr_area <- lg[layer == "pa" & id12 %in% rr$id12, .(range_restricted = uniqueN(id12)), by = area_code]
+  rr_area <- il[layer == "pa" & id12 %in% rr$id12, .(range_restricted = uniqueN(id12)), by = area_code]
   rr_all <- merge(pm[, .(area_code, name, pais, range_rarity)], rr_area, by = "area_code", all.x = TRUE); rr_all[is.na(range_restricted), range_restricted := 0L]
   num("6.2", "reserves with >= 1 range-restricted species / with none", sprintf("%d / %d", sum(rr_all$range_restricted > 0), sum(rr_all$range_restricted == 0)))
   num("6.2", "median range-restricted per reserve (reserves with >= 1)", median(rr_all$range_restricted[rr_all$range_restricted > 0]))
   t12b <- rr_all[order(-range_restricted)][1:12, .(nci_area = name, country = pais, range_restricted, range_rarity = signif(range_rarity, 3))]; save_t(t12b, "T12b_rr_areas")
-  n_pa_of <- lg[layer == "pa", .(n_PAs = uniqueN(area_code)), by = id12]
-  t12c <- merge(rr, n_pa_of, by = "id12", all.x = TRUE)[order(map_area_km2),
+  n_pa_of  <- lg[layer == "pa", .(n_PAs = uniqueN(area_code)), by = id12]          # MDD (used by T20)
+  n_pa_ofi <- il[layer == "pa", .(n_PAs = uniqueN(area_code)), by = id12]          # IUCN (range-restricted list)
+  t12c <- merge(rr, n_pa_ofi, by = "id12", all.x = TRUE)[order(iucn_range_km2),
         .(species = name12, common_name, family = family_lab, iucn_group = cat_group, iucn_range_km2 = round(iucn_range_km2), mdd_map_km2 = round(map_area_km2),
           country_endemic = endemic_country, n_PAs, recorded_in_nci_areas = recorded)]
   save_t(t12c, "T12c_rr_species")
@@ -445,11 +490,12 @@ main <- function() {
   #### 9. SECTION 7 - NCI IN CONTEXT ####
   cat("\n===== Section 7 =====\n")
   g <- function(col) setNames(mlay[[col]], mlay$layer)
-  t14 <- data.table(measure = c("species", "threatened", "country-endemic", "range-restricted", "recorded (GBIF)"),
-        NCI_PAs = c(g("species")["pa"], g("threatened")["pa"], g("endemic_country")["pa"], g("range_restricted")["pa"], otot[layer == "pa", species_recorded]),
-        five_countries = c(g("species")["country"], g("threatened")["country"], g("endemic_country")["country"], g("range_restricted")["country"], otot[layer == "country", species_recorded]),
-        WDPA = c(g("species")["wdpa"], g("threatened")["wdpa"], g("endemic_country")["wdpa"], g("range_restricted")["wdpa"], otot[layer == "wdpa", species_recorded]),
-        KBA = c(g("species")["kba"], g("threatened")["kba"], g("endemic_country")["kba"], g("range_restricted")["kba"], otot[layer == "kba", species_recorded]))
+  # species, country-endemic: MDD | species (IUCN ranges), threatened, range-restricted: IUCN ranges | recorded: GBIF
+  t14 <- data.table(measure = c("species (MDD)", "species (IUCN ranges)", "threatened", "country-endemic", "range-restricted", "recorded (GBIF)"),
+        NCI_PAs = c(g("species")["pa"], g("species_iucn")["pa"], g("threatened")["pa"], g("endemic_country")["pa"], g("range_restricted")["pa"], otot[layer == "pa", species_recorded]),
+        five_countries = c(g("species")["country"], g("species_iucn")["country"], g("threatened")["country"], g("endemic_country")["country"], g("range_restricted")["country"], otot[layer == "country", species_recorded]),
+        WDPA = c(g("species")["wdpa"], g("species_iucn")["wdpa"], g("threatened")["wdpa"], g("endemic_country")["wdpa"], g("range_restricted")["wdpa"], otot[layer == "wdpa", species_recorded]),
+        KBA = c(g("species")["kba"], g("species_iucn")["kba"], g("threatened")["kba"], g("endemic_country")["kba"], g("range_restricted")["kba"], otot[layer == "kba", species_recorded]))
   t14[, `:=`(pct_of_five = pct(NCI_PAs, five_countries, 1), pct_of_WDPA = pct(NCI_PAs, WDPA, 1), pct_of_KBA = pct(NCI_PAs, KBA, 1))]
   save_t(t14, "T14_networks")
   t14b <- met[layer %in% c("pa", "wdpa", "kba"), .(units = .N, units_with_species = sum(richness > 0), mean_species = round(mean(richness)),
@@ -461,7 +507,7 @@ main <- function() {
 
   #### 10. SECTION 8 - SURVEY PRIORITIES ####
   cat("\n===== Section 8 =====\n")
-  t15 <- merge(pr[layer == "pa" & n_records == 0, .(area_code, n_predicted, n_threatened_predicted)], pm[, .(area_code, name, pais, area_km2, range_rarity)], by = "area_code")
+  t15 <- merge(pr[layer == "pa" & n_records == 0, .(area_code, n_predicted)], pm[, .(area_code, name, pais, area_km2, range_rarity, n_threatened_predicted = n_threatened)], by = "area_code")
   t15 <- t15[order(-area_km2), .(nci_area = name, country = pais, area_km2 = round(area_km2), species_predicted = n_predicted,
                                  threatened_predicted = n_threatened_predicted, range_rarity = signif(range_rarity, 3))]
   save_t(t15, "T15_areas_without_records")
@@ -473,7 +519,7 @@ main <- function() {
   t16 <- dcast(doc, category ~ verdict, value.var = "id12", fun.aggregate = length); save_t(t16, "T16_species_documentation")
   for (v in names(ver)) num("8", paste("verdict:", v), ver[[v]])
   num("8", "species with no record anywhere in the cache", sum(doc$n_records_all == 0))
-  nv <- doc[n_records_all == 0 & (category %in% THREAT | id12 %in% rr_ids)][order(range_km2)]
+  nv <- doc[n_records_all == 0 & id12 %in% pa_i_ids & (category %in% THREAT | id12 %in% rr_ids)][order(range_km2)]   # IUCN range touches an NCI area
   t16b <- nv[, .(species = name12, family = cap(family), iucn_group = category, iucn_range_km2 = round(sp$iucn_range_km2[match(id12, sp$id12)]), mdd_map_km2 = round(range_km2), n_pa_predicted,
                  n_pa_own_guild_adequate, congener_recorded, verdict)]
   save_t(t16b, "T16b_never_recorded_priority")

@@ -100,7 +100,10 @@ n_areas <- nrow(pa_sf)
 
 # country of each NCI area (from the range master; every area has one)
 area_ctry <- pres |> filter(layer == LAYER) |> distinct(area_code, area_country)
-pres_r    <- pres |> filter(layer == LAYER, basis == BASIS)
+pres_r    <- pres |> filter(layer == LAYER, basis == BASIS)     # richness, families, endemism
+# FULL RULE (18 Nov 2026): the (R) threatened and range-restricted numbers use IUCN ranges
+pres_ri   <- pres |> filter(layer == LAYER, basis == "iucn")
+if (!nrow(pres_ri)) stop("No 'iucn' rows in reptile_species_by_area_long: rerun build_master_data_reptiles_v3.R")
 
 # Species attributes. Recorded species with no range map (e.g. recently
 # described ones) are not in rept_spp_master: their family comes from GBIF
@@ -146,6 +149,14 @@ SHORT_NAME_FIX <- c(
 per_area <- per_area |> left_join(area_names, by = "area_code") |>
   mutate(label = short_name(norm_name),
          label = ifelse(label %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[label], label))
+# Nov 2026: a few NCI areas share one short name (e.g. two "Cazaderos", two "Pisaca"). Bar charts need
+# unique labels, so repeated names get the area code added. Built from ALL areas of the layer so that
+# every page labels them the same way.
+all_lab <- short_name(area_names$norm_name)
+all_lab <- unname(ifelse(all_lab %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[all_lab], all_lab))
+dup_lab <- unique(all_lab[duplicated(all_lab)])
+per_area$label <- ifelse(per_area$label %in% dup_lab, paste0(per_area$label, " (", per_area$area_code, ")"), per_area$label)
+if (length(dup_lab)) message("Areas sharing a name (code added to the label): ", paste(dup_lab, collapse = ", "))
 
 # record source classes
 rec$source <- ifelse(rec$basisOfRecord %in% SPECIMEN_BASIS, "Museum specimens",
@@ -164,7 +175,8 @@ pct_lab <- function(x) ifelse(100 * x < 1, sprintf("%.1f%%", 100 * x), sprintf("
 fmt <- function(x) format(x, big.mark = ",", trim = TRUE)
 
 #### 2. NUMBERS FOR THE CANVA TEXT BOXES (O = occurrences, R = ranges) ####
-spp_r <- spp |> filter(sci_name %in% pres_r$sci_name)
+spp_r  <- spp |> filter(sci_name %in% pres_r$sci_name)
+spp_ri <- spp |> filter(sci_name %in% pres_ri$sci_name)
 fam_tab <- sort(table(rec_spp$fam), decreasing = TRUE)
 cnt_ctry <- function(d) d |> filter(!is.na(area_country)) |> distinct(area_country, sci_name) |>
   count(area_country, name = "species")
@@ -193,14 +205,14 @@ numbers <- bind_rows(
       length(unique(spp_r[[fam_col]]))),
   row(paste("family:", names(head(fam_tab, 5))), paste(as.integer(head(fam_tab, 5)), "spp")),
   row(paste("species in", per_country$area_country), per_country$O, per_country$R),
-  row("threatened species (CR+EN+VU)", n_thr(rec_spp$sci_name), n_thr(spp_r$sci_name)),
+  row("threatened species (CR+EN+VU)", n_thr(rec_spp$sci_name), n_thr(spp_ri$sci_name)),
   row("endemic species", n_end(rec_spp$sci_name), n_end(spp_r$sci_name)),
-  row("range-restricted species", n_rr(rec_spp$sci_name), n_rr(spp_r$sci_name)),
+  row("range-restricted species", n_rr(rec_spp$sci_name), n_rr(spp_ri$sci_name)),
   row("predicted AND confirmed (both sources)", length(both_spp)),
-  row("predicted, not yet confirmed (survey gap)", nrow(spp_r) - length(both_spp)),
-  row("confirmed, not predicted by range maps", nrow(rec_spp) - length(both_spp)),
+  row("predicted, not yet recorded (survey gap)", nrow(spp_r) - length(both_spp)),
+  row("recorded, not predicted by range maps", nrow(rec_spp) - length(both_spp)),
   row("  of which: no range map at all", n_no_range),
-  row("share of predicted species already confirmed", pct_lab(length(both_spp) / nrow(spp_r))),
+  row("share of predicted species already recorded", pct_lab(length(both_spp) / nrow(spp_r))),
   row("records inside NCI areas", fmt(nrow(rec))),
   row("NCI areas with at least one record", sprintf("%d of %d (%s)", nrow(per_area), n_areas,
                                                      pct_lab(nrow(per_area) / n_areas))),
@@ -287,7 +299,7 @@ p3 <- ggplot() +
   annotate("rect", xmin = c(0.6, 2.6), xmax = c(0.75, 2.75), ymin = 1.2, ymax = 1.27,
            fill = c("#d9d9d9", "#d9541e")) +
   annotate("text", x = c(0.8, 2.8), y = 1.235, hjust = 0, size = 3, colour = "grey30", family = FONT,
-           label = c("Predicted (range maps)", "Confirmed (records)")) +
+           label = c("Predicted (range maps)", "Recorded (records)")) +
   coord_cartesian(ylim = c(-0.1, 1.3), clip = "off") + theme_clean
 save_png(p3, "fig03_species_per_country_RO.png", 5.4, 3.6)
 
@@ -397,7 +409,7 @@ save_png(p9, "fig09_documentation_status.png", 4.8, 3.2)
 
 #### 12. NEW — PREDICTED vs CONFIRMED (whole NCI network) ####
 # Three bars on one scale: predicted only (survey gap), both, confirmed only.
-vb <- data.frame(part = c("Predicted, not yet\nconfirmed", "Predicted and\nconfirmed", "Confirmed, not\non range maps"),
+vb <- data.frame(part = c("Predicted, not yet\nrecorded", "Predicted and\nrecorded", "Recorded, not\non range maps"),
                  n = c(nrow(spp_r) - length(both_spp), length(both_spp), nrow(rec_spp) - length(both_spp)),
                  col = c("#d9d9d9", "#d9541e", "#8b1a0e")) |> mutate(x = row_number())
 p10 <- ggplot(vb, aes(x = x, y = n)) +

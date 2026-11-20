@@ -190,6 +190,11 @@ RESCUE_BASIS      <- c("HUMAN_OBSERVATION")
 COUNTRY_DECISIONS <- "Data/Lists/List of Amphibians/amphibian_occ_country_review_decisions.csv"
 
 # ---- DETECTION GROUPS (section 8) ----------------------------------------------
+# Nov 2026 (Simon's review): THREE groups, by the survey method used in the field.
+# All frogs and toads are inventoried the same way (visual encounter search plus
+# calls), so they form ONE group:  frogs & toads | salamanders | caecilians.
+# The five-group split below (by family) is kept only as documentation of the
+# earlier version (Report 05 first draft: 44 adequate inventories).
 # Amphibian equivalent of the mammal guilds (bats vs others) and the reptile
 # groups. Each group needs a different survey method, so "well documented" is
 # judged separately for each:
@@ -580,9 +585,7 @@ grp_of <- function(sci) {
   ord <- bb$order[match(sci, bb$sci_name)]; fam <- bb$family[match(sci, bb$sci_name)]
   dplyr::case_when(ord %in% "Gymnophiona"               ~ "caecilians",
                    ord %in% "Caudata"                   ~ "salamanders",
-                   fam %in% DIRECT_DEVELOPER_FAMILIES   ~ "direct-developing frogs",
-                   fam %in% ARBOREAL_FAMILIES           ~ "tree & glass frogs",
-                   TRUE                                 ~ "other frogs & toads")
+                   TRUE                                 ~ "frogs & toads")      # Nov 2026: one frog group
 }
 rec_area[, group := grp_of(sci_name)]
 # v1.3: coverage (sample completeness) and Chao2 from iNEXT, incidence data.

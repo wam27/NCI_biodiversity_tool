@@ -40,6 +40,8 @@ OUT_DIR <- "Docs/Report_supp/Reptiles/figures_ranges/"
 #   "combined" = GARD + species only IUCN maps (sea turtles, marine iguana...)
 #   "gard"     = GARD only (closest to Report No. 1's 755 species)
 BASIS <- "gard"            # GARD-only richness, as decided for the infographics (Oct 2026)
+IBASIS <- "iucn"           # FULL RULE (18 Nov 2026): threatened, Red List, trends and
+                           # range-restricted counts use IUCN range maps (Red List basis)
 
 # Family names on the page:
 #   "report" = as GARD/IUCN name them (Dipsadidae separate) — like Report No. 1
@@ -85,13 +87,19 @@ ctry_sf <- readRDS(file.path(RDS_DIR, "countries_sf.rds"))
 
 # rept_metrics_combined is the COMBINED basis. For the GARD basis the per-area
 # counts are rebuilt from the presence table so the bars match the basis.
-pres_l <- pres |> filter(layer == LAYER, basis == BASIS)
-per_area <- pres_l |>
+pres_l  <- pres |> filter(layer == LAYER, basis == BASIS)    # richness, families, endemism
+pres_li <- pres |> filter(layer == LAYER, basis == IBASIS)   # threatened / Red List / RR
+if (!nrow(pres_li)) stop("No 'iucn' rows in reptile_species_by_area_long: rerun build_master_data_reptiles_v3.R")
+thr_i <- pres_li |>
   left_join(spp |> select(sci_name, category), by = "sci_name") |>
   group_by(area_code) |>
+  summarise(n_threatened = n_distinct(sci_name[category %in% c("CR", "EN", "VU")]), .groups = "drop")
+per_area <- pres_l |>
+  group_by(area_code) |>
   summarise(richness = n_distinct(sci_name),
-            n_threatened = n_distinct(sci_name[category %in% c("CR", "EN", "VU")]),
-            area_country = first(area_country), .groups = "drop")
+            area_country = first(area_country), .groups = "drop") |>
+  left_join(thr_i, by = "area_code") |>
+  mutate(n_threatened = coalesce(n_threatened, 0L))
 area_names <- mets |> filter(layer == LAYER) |> distinct(area_code, norm_name)
 per_area <- per_area |> left_join(area_names, by = "area_code")
 
@@ -123,8 +131,17 @@ SHORT_NAME_FIX <- c(
   "Acmus Ona"                                    = "Acmus O\u00f1a")
 per_area$label <- short_name(per_area$norm_name)
 per_area$label <- ifelse(per_area$label %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[per_area$label], per_area$label)
+# Nov 2026: a few NCI areas share one short name (e.g. two "Cazaderos", two "Pisaca"). Bar charts need
+# unique labels, so repeated names get the area code added. Built from ALL areas of the layer so that
+# every page labels them the same way.
+all_lab <- short_name(area_names$norm_name)
+all_lab <- unname(ifelse(all_lab %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[all_lab], all_lab))
+dup_lab <- unique(all_lab[duplicated(all_lab)])
+per_area$label <- ifelse(per_area$label %in% dup_lab, paste0(per_area$label, " (", per_area$area_code, ")"), per_area$label)
+if (length(dup_lab)) message("Areas sharing a name (code added to the label): ", paste(dup_lab, collapse = ", "))
 
-layer_spp <- spp |> filter(sci_name %in% pres_l$sci_name)
+layer_spp <- spp |> filter(sci_name %in% pres_l$sci_name)    # GARD set: richness, families, endemism
+layer_spp_i <- spp |> filter(sci_name %in% pres_li$sci_name) # IUCN set: Red List, threatened, RR
 fam_col   <- if (FAMILY_STYLE == "report") "family_report" else "family"
 
 theme_clean <- theme_void(base_family = FONT) +
@@ -143,21 +160,21 @@ pct_lab <- function(x) ifelse(100 * x < 1, sprintf("%.1f%%", 100 * x), sprintf("
 fam_tab <- sort(table(layer_spp[[fam_col]]), decreasing = TRUE)
 per_country <- pres_l |> filter(!is.na(area_country)) |> distinct(area_country, sci_name) |>
   count(area_country, name = "species") |> arrange(desc(species))
-cat_tab   <- table(factor(ifelse(is.na(layer_spp$category), "NE", layer_spp$category), levels = names(IUCN_COLS)))
-trend_src <- layer_spp |> filter(category %in% setdiff(names(IUCN_COLS), "NE"))
+cat_tab   <- table(factor(ifelse(is.na(layer_spp_i$category), "NE", layer_spp_i$category), levels = names(IUCN_COLS)))
+trend_src <- layer_spp_i |> filter(category %in% setdiff(names(IUCN_COLS), "NE"))
 trend_tab <- table(factor(ifelse(is.na(trend_src$population_trend) | trend_src$population_trend == "",
                                  "Unknown", trend_src$population_trend),
                           levels = c("Unknown", "Stable", "Decreasing", "Increasing")))
 
 numbers <- bind_rows(
-  data.frame(item = "basis", value = BASIS),
+  data.frame(item = "basis", value = paste0(BASIS, " (richness, families, endemism); ", IBASIS, " (Red List, threatened, range-restricted)")),
   data.frame(item = "species", value = as.character(nrow(layer_spp))),
   data.frame(item = paste0("families (", FAMILY_STYLE, " names)"), value = as.character(length(fam_tab))),
   data.frame(item = paste("family:", names(fam_tab)[1:5]), value = paste(as.integer(fam_tab[1:5]), "spp")),
   data.frame(item = paste("species in", per_country$area_country), value = as.character(per_country$species)),
-  data.frame(item = "threatened species (CR+EN+VU)", value = as.character(sum(layer_spp$category %in% c("CR", "EN", "VU")))),
+  data.frame(item = "threatened species (CR+EN+VU)", value = as.character(sum(layer_spp_i$category %in% c("CR", "EN", "VU")))),
   data.frame(item = "endemic species", value = as.character(sum(layer_spp$endemic %in% TRUE))),
-  data.frame(item = "range-restricted species", value = as.character(sum(layer_spp$range_restricted %in% TRUE))),
+  data.frame(item = "range-restricted species", value = as.character(sum(layer_spp_i$range_restricted %in% TRUE))),
   data.frame(item = paste("IUCN", names(cat_tab)), value = sprintf("%d (%.1f%%)", as.integer(cat_tab), 100 * cat_tab / sum(cat_tab))),
   data.frame(item = paste("trend", names(trend_tab)), value = sprintf("%d (%s)", as.integer(trend_tab), pct_lab(trend_tab / sum(trend_tab))))
 )

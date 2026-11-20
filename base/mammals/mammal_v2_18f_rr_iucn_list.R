@@ -15,6 +15,9 @@
 #  4. Lists the species that CANNOT be classified (no IUCN range): they are reported separately.
 # Outputs (Docs/Report_supp/Mammals/figures_v2/): rr_iucn_species.csv, rr_iucn_unassessable.csv,
 #                                                 rr_iucn_changes.csv
+# 18 Nov 2026 (FULL RULE): "in NCI areas" now means the species' IUCN range touches an NCI area (file
+#   mammal_v12_iucn_area_long.csv from script 19; run 19 BEFORE this script). in_nci_areas_mdd keeps the old
+#   MDD-map version, used only for species with no IUCN range (they cannot be placed by IUCN).
 # RUN in a fresh R session (Source). Needs sf, dplyr. Takes about 5-20 min the first time.
 # Send me the console output (also saved in Data/Lists/List of Mammals/v2/mammal_v2_18f_rr_iucn_list_log.txt).
 # =============================================================================
@@ -51,7 +54,11 @@ main <- function() {
   pop <- b[b$id12 %in% lg$id12[lg$layer == "country"] & b$realm_class != "marine", c("id12", "name12", "family", "realm_class", "map_area_km2")]
   pop$iucn_name    <- trimws(lk$iucn_name[match(pop$id12, lk$id12)])
   pop$status_basis <- lk$status_basis[match(pop$id12, lk$id12)]
-  pop$in_nci_areas <- pop$id12 %in% lg$id12[lg$layer == "pa"]
+  f_il <- file.path(IN, "mammal_v12_iucn_area_long.csv")
+  if (!file.exists(f_il)) stop("mammal_v12_iucn_area_long.csv not found: run script 19 first (full rule, 18 Nov 2026)")
+  il <- rd("mammal_v12_iucn_area_long.csv")
+  pop$in_nci_areas     <- pop$id12 %in% il$id12[il$layer == "pa"]     # IUCN range touches an NCI area
+  pop$in_nci_areas_mdd <- pop$id12 %in% lg$id12[lg$layer == "pa"]     # MDD map touches an NCI area (old basis)
   cat(sprintf("non-marine species of the five countries: %d (%d in NCI areas) | with an IUCN link: %d\n",
               nrow(pop), sum(pop$in_nci_areas), sum(!is.na(pop$iucn_name) & nzchar(pop$iucn_name))))
   nm_all <- unique(trimws(unlist(strsplit(pop$iucn_name[!is.na(pop$iucn_name) & nzchar(pop$iucn_name)], ";"))))

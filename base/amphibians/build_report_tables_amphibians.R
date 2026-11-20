@@ -120,7 +120,7 @@ title_es <- function(x) vapply(strsplit(tolower(x), " "), function(w)
 nm_tab <- mets |> filter(layer == LAYER) |> distinct(area_code, norm_name) |>
   mutate(name = title_es(norm_name), name = gsub("^Acus Provincial [Dd]e ", "ACUS Provincial de ", name),
          name = gsub("^Acus ", "ACUS ", name), name = gsub("^Acmus ", "ACMUS ", name))
-area_info <- mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege, any_of("wege_top_species")) |>
+area_info <- mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege, any_of(c("wege_threatened", "wege_share_dd_pct", "wege_top_species"))) |>
   left_join(nm_tab, by = "area_code") |>
   left_join(pres |> filter(layer == LAYER) |> distinct(area_code, area_country), by = "area_code") |>
   mutate(country = ISO_NAME[area_country])
@@ -221,10 +221,23 @@ if (!"chao2" %in% names(adq)) {
   adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
                                 n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
 }
+# Nov 2026: + species PREDICTED by the range maps for the same reserve and group,
+# so observed (records), estimated (Chao2) and potential (maps) sit side by side.
+pred_g <- pres_r |> distinct(area_code, sci_name) |> left_join(spp |> select(sci_name, group), by = "sci_name") |>
+  mutate(group = tolower(group)) |> count(area_code, group, name = "predicted_by_maps")
 t05 <- adq |> filter(adequacy == "adequate") |> left_join(area_info |> select(area_code, name, country), by = "area_code") |>
+  left_join(pred_g, by = c("area_code", "group")) |>
   transmute(detection_group = group, reserve = name, country, observed = n_species_obs, estimated = round(chao2, 1),
-            coverage, records_cells = n_cells) |> arrange(detection_group, desc(coverage))
+            predicted_by_maps = coalesce(predicted_by_maps, 0L), coverage, records_cells = n_cells) |>
+  arrange(detection_group, desc(coverage))
 save_t(t05, "T05_adequate_inventories")
+# Full Table 4 (all reserves x groups with records), for the report's complete table
+t05_all <- adq |> left_join(area_info |> select(area_code, name, country), by = "area_code") |>
+  left_join(pred_g, by = c("area_code", "group")) |>
+  transmute(detection_group = group, reserve = name, country, adequacy, observed = n_species_obs, estimated = round(chao2, 1),
+            predicted_by_maps = coalesce(predicted_by_maps, 0L), coverage, detections = n_detections, records_cells = n_cells) |>
+  arrange(reserve, detection_group)
+save_t(t05_all, "T05d_all_inventories")
 t05b <- adq |> count(group, adequacy) |> tidyr::pivot_wider(names_from = adequacy, values_from = n, values_fill = 0)
 save_t(t05b, "T05b_adequacy_by_group")
 num("3", "area x group combinations evaluated / adequate", sprintf("%d / %d", n_areas * n_distinct(adq$group), nrow(t05)))
@@ -235,12 +248,15 @@ if (file.exists(sens_f)) {
   sens <- data.table::fread(sens_f)
   num("3", "SENSITIVITY adequate if only records located to <= 1 km are used", sum(sens$adequate_strict_coords))
   num("3", "SENSITIVITY adequate if observed >= 70% of Chao2 is also required", sum(sens$adequate_and_complete))
-  num("3", "SENSITIVITY reserves adequate for all 3 frog groups under the 70% rule",
-      sum(table(sens$area_code[sens$adequate_and_complete]) >= 3))
+  num("3", "SENSITIVITY reserves adequate for frogs & toads under the 70% rule",
+      sum(sens$adequate_and_complete & sens$group == "frogs & toads"))
   save_t(sens, "T05c_adequacy_sensitivity")
 }
 num("3", "observed vs estimated in adequate combos", sprintf("%d observed of %.0f estimated (%s%%)", sum(t05$observed),
                                                             sum(t05$estimated), pct(sum(t05$observed), sum(t05$estimated))))
+num("3", "adequate combos: observed / Chao2 / predicted by maps (sums)",
+    sprintf("%d / %.0f / %d", sum(t05$observed), sum(t05$estimated), sum(t05$predicted_by_maps)))
+num("3", "adequate combos where Chao2 is ABOVE the map prediction", sum(t05$estimated > t05$predicted_by_maps))
 src <- ifelse(rec$basisOfRecord %in% c("PRESERVED_SPECIMEN", "MATERIAL_CITATION", "MATERIAL_SAMPLE"), "Museum specimens",
        ifelse(rec$datasetKey == INAT_KEY, "iNaturalist", "Other field observations"))
 for (s in c("Museum specimens", "iNaturalist", "Other field observations"))
@@ -266,7 +282,8 @@ r_rich <- pres_r |> left_join(spp |> select(sci_name, category), by = "sci_name"
   summarise(species = n_distinct(sci_name), threatened = n_distinct(sci_name[category %in% THREATENED]), .groups = "drop")
 t07 <- area_info |> filter(!is.na(wege)) |> left_join(r_rich, by = "area_code") |> left_join(o_rich, by = "area_code") |>
   mutate(confirmed = coalesce(confirmed, 0L)) |> arrange(desc(wege)) |> slice_head(n = 10) |>
-  transmute(nci_area = name, country, species, confirmed, threatened, wege = round(wege, 3),
+  transmute(nci_area = name, country, area_km2 = round(area_sqkm), species, confirmed, threatened, wege = signif(wege, 3),
+            wege_threatened_only = if ("wege_threatened" %in% names(area_info)) signif(wege_threatened, 3) else NA_real_,
             drivers = if ("wege_top_species" %in% names(area_info)) wege_top_species else NA_character_)
 save_t(t07, "T07_wege_top10")
 

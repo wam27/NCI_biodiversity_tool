@@ -103,7 +103,7 @@
 #       - "NE" never means "lookup failed" (handoff §4.2): failed IUCN
 #         lookups are counted separately and block a "final" run;
 #       - stop() if no name resolves through a synonym (handoff §4.2);
-#       - WEGE from CR/EN/VU only, as compute_metrics_v4.R (handoff §4.7);
+#       - WEGE: since Nov 2026 the exact Farooq version (see section 8);
 #       - marine flag not derived from IUCN 'systems' alone (handoff §4.6);
 #       - every layer total is a UNION of species, never a sum (§4.1).
 #
@@ -215,14 +215,14 @@ IUCN_PRESENCE_KEEP <- c(1, 2, 3, 4)
 IUCN_ORIGIN_KEEP   <- c(1, 2)
 
 # WEGE (Weighted Endemism including Global Endangerment, Farooq et al. 2020).
-# Computing range-in-polygon fractions is slow, so only for these layers
-# (same choice as mammals, where WEGE exists only for pa).
+# Computed for these layers (same choice as mammals).
 WEGE_LAYERS <- c("pa", "programs", "potenciales")
-# Extinction-probability weights (Farooq et al. 2020) — identical to the GE
-# vector in compute_metrics_v4.R. As in that script, ONLY CR/EN/VU species
-# enter WEGE; DD/NT/LC/NE are excluded, not down-weighted (handoff §4.7).
-EP_WEGE <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513, EN = 0.4276, CR = 0.9688)
-WEGE_CATEGORIES <- c("CR", "EN", "VU")
+# Extinction-probability weights (Farooq et al. 2020). Nov 2026 (Simon's review):
+# exact Farooq version = every assessed species counts, sqrt(1/global range) x weight;
+# Data Deficient = VU weight (as in the authors' package); NE species are left out.
+EP_WEGE <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513, EN = 0.4276, CR = 0.9688, DD = 0.0513)
+WEGE_CATEGORIES <- c("CR", "EN", "VU", "NT", "LC", "DD")
+WEGE_THREATENED <- c("CR", "EN", "VU")     # for the threatened-only comparison column
 
 # v3.4 — GARD map corrections (see the header). Applied in section 7.
 # (1) GARD presences of these species are kept only where the species' IUCN
@@ -1405,15 +1405,21 @@ if (!is.null(rd_pairs)) {
 # polygon (includes unsuitable habitat, so always larger). Each threshold is
 # only valid within its own taxon. Say so in the dashboard tooltip.
 
-range_pop <- function(lid) {
-  sp <- unique(presence_long$sci_name[presence_long$basis == "combined" & presence_long$layer == lid])
-  spp_master |> filter(sci_name %in% sp, !(is_marine_only %in% TRUE), !is.na(range_area_km2)) |>
-    pull(range_area_km2)
+# 18 Nov 2026 - FULL RULE (user decision, same as mammals): GARD (+ IUCN-only species) for richness and
+# "what lives where"; IUCN ranges for everything tied to a Red List status or an IUCN threshold:
+# threatened counts, WEGE, range rarity and range-restricted species. So the quartile is now measured
+# on the IUCN range sizes of the species whose IUCN range touches the layer; the old GARD/combined
+# quartile is kept in the threshold table for comparison only.
+range_pop <- function(lid, basis = "iucn", col = "range_area_iucn_km2") {
+  sp <- unique(presence_long$sci_name[presence_long$basis == basis & presence_long$layer == lid])
+  v <- spp_master |> filter(sci_name %in% sp, !(is_marine_only %in% TRUE)) |> pull(all_of(col))
+  v[!is.na(v)]
 }
 q_of <- function(v) if (length(v)) unname(quantile(v, THRESHOLD_QUANTILE, type = 7)) else NA_real_
 
 pop_country <- range_pop("country"); pop_pa <- range_pop("pa")
 q1_country  <- q_of(pop_country);    q1_pa  <- q_of(pop_pa)
+q1_country_gard <- q_of(range_pop("country", "combined", "range_area_km2"))     # old basis, comparison only
 
 q1_global <- NA_real_
 if (COMPUTE_GLOBAL_GARD_Q1) {
@@ -1449,39 +1455,51 @@ threshold_rule <- if (q1_used < KBA_FLOOR_KM2) "KBA floor (quartile below 10,000
                   "measured lowest quartile"
 
 threshold_tbl <- data.frame(
-  population = c("5 NCI countries (country layer)", "NCI protected areas (pa layer)", "World (all GARD species)"),
-  n_species  = c(length(pop_country), length(pop_pa), if (COMPUTE_GLOBAL_GARD_Q1) nrow(glob) else NA),
-  q25_km2    = round(c(q1_country, q1_pa, q1_global)),
+  population = c("5 NCI countries (IUCN ranges)", "NCI protected areas (IUCN ranges)", "World (all GARD species, context)",
+                 "5 NCI countries (GARD ranges, old basis)"),
+  n_species  = c(length(pop_country), length(pop_pa), if (COMPUTE_GLOBAL_GARD_Q1) nrow(glob) else NA,
+                 length(range_pop("country", "combined", "range_area_km2"))),
+  q25_km2    = round(c(q1_country, q1_pa, q1_global, q1_country_gard)),
   median_km2 = round(c(median(pop_country), median(pop_pa),
-                       if (COMPUTE_GLOBAL_GARD_Q1) median(glob$a) else NA)),
-  used       = c(THRESHOLD_POPULATION == "country", THRESHOLD_POPULATION == "pa", FALSE))
+                       if (COMPUTE_GLOBAL_GARD_Q1) median(glob$a) else NA, median(range_pop("country", "combined", "range_area_km2")))),
+  used       = c(THRESHOLD_POPULATION == "country", THRESHOLD_POPULATION == "pa", FALSE, FALSE))
 message("\n=== RANGE-RESTRICTED THRESHOLD ===")
 print(threshold_tbl)
 message(sprintf("THRESHOLD USED: %s km2  (%s)", format(round(RANGE_THRESHOLD_KM2), big.mark = ","), threshold_rule))
 save_table(cbind(threshold_tbl, threshold_used_km2 = round(RANGE_THRESHOLD_KM2), rule = threshold_rule),
            "range_threshold_reptiles")
 
+# range-restricted = IUCN range <= threshold (NA = no IUCN range: cannot be classified, as for mammals)
+RANGE_THRESHOLD_GARD_OLD_KM2 <- min(max(q1_country_gard, KBA_FLOOR_KM2), KBA_CAP_KM2)
 spp_master <- spp_master |>
-  mutate(range_restricted = ifelse(is.na(range_area_km2) | is_marine_only %in% TRUE, NA,
-                                   range_area_km2 <= RANGE_THRESHOLD_KM2))
+  mutate(range_restricted = ifelse(is.na(range_area_iucn_km2) | is_marine_only %in% TRUE, NA,
+                                   range_area_iucn_km2 <= RANGE_THRESHOLD_KM2),
+         range_restricted_gard_old = ifelse(is.na(range_area_km2) | is_marine_only %in% TRUE, NA,
+                                            range_area_km2 <= RANGE_THRESHOLD_GARD_OLD_KM2))
 
 # Who are the range-restricted species? (mammals: Rodentia 66%, Thomasomys 23)
 rr_pa <- spp_master |> filter(range_restricted %in% TRUE,
                               sci_name %in% presence_long$sci_name[presence_long$layer == "pa" &
-                                                                   presence_long$basis == "combined"])
-message(sprintf("\nRange-restricted species in NCI areas: %d. By family / genus:", nrow(rr_pa)))
+                                                                   presence_long$basis == "iucn"])
+rr_pa_old <- spp_master |> filter(range_restricted_gard_old %in% TRUE,
+                                  sci_name %in% presence_long$sci_name[presence_long$layer == "pa" & presence_long$basis == "combined"])
+message(sprintf("\nRange-restricted species in NCI areas (IUCN range <= %s km2, IUCN range touches an NCI area): %d (old GARD basis, %s km2: %d). By family / genus:",
+                format(round(RANGE_THRESHOLD_KM2), big.mark = ","), nrow(rr_pa), format(round(RANGE_THRESHOLD_GARD_OLD_KM2), big.mark = ","), nrow(rr_pa_old)))
 print(head(sort(table(rr_pa$family), decreasing = TRUE), 10))
 print(head(sort(table(genus_of(rr_pa$sci_name)), decreasing = TRUE), 10))
 
 save_table(spp_master, "rept_spp_master")
 
 #..............................................................................
-#### 8. WEGE (selected layers, combined basis, CR/EN/VU only) ####
+#### 8. WEGE (Farooq et al. 2020, exactly as in the authors' WEGE R package) ####
 #..............................................................................
-# WEGE_area = sum over THREATENED species of sqrt(fraction of the species'
-# range inside the area) x extinction-probability weight. Fractions are per
-# SPECIES (geometries merged per species in §4), never per polygon piece
-# (mammal bug #8). DD/NT/LC/NE are excluded, exactly as compute_metrics_v4.R.
+# Nov 2026 (Simon's review): for every assessed species present in the area,
+#   WEGE = sum( sqrt(WE) x ER ),  WE = 1 / global range size (km2),
+#   ER = extinction-risk weight (LC .0009, NT .0071, VU .0513, EN .4276, CR .9688, DD = VU).
+# WE uses the species' WHOLE global range, not the part inside the area, as get_wege() in Farooq's
+# package does. 18 Nov 2026 (FULL RULE): the range is the IUCN range and a species counts in an area
+# when its IUCN range touches it (basis "iucn"), so the extinction weight and the range describe the
+# same taxon and the same map. Range sizes are per SPECIES (merged per species in section 4).
 
 combined_geom <- rbind(
   std_sf(gard_spp),
@@ -1491,24 +1509,26 @@ combined_geom$range_km2 <- as.numeric(sf::st_area(combined_geom)) / 1e6
 
 wege_tbl <- list()
 for (lid in intersect(WEGE_LAYERS, names(nci))) {
-  pl <- presence_long |> filter(layer == lid, basis == "combined") |>
-    left_join(spp_master |> select(sci_name, ep_wege), by = "sci_name") |>
-    filter(!is.na(ep_wege))
+  pl <- presence_long |> filter(layer == lid, basis == "iucn") |>
+    left_join(spp_master |> select(sci_name, category, ep_wege, range_area_iucn_km2, is_marine_only), by = "sci_name") |>
+    filter(!is.na(ep_wege), !(is_marine_only %in% TRUE))
+  pl$range_km2 <- pl$range_area_iucn_km2
+  pl <- pl[!is.na(pl$range_km2) & pl$range_km2 > 0, ]
   if (!nrow(pl)) next
-  poly <- nci[[lid]]
-  frac <- vapply(seq_len(nrow(pl)), function(k) {
-    g  <- sf::st_geometry(combined_geom)[match(pl$sci_name[k], combined_geom$sci_name)]
-    p  <- sf::st_geometry(poly)[poly$area_code == pl$area_code[k]]
-    safe_inter_km2(g, sf::st_union(p), pl$sci_name[k]) /
-      combined_geom$range_km2[match(pl$sci_name[k], combined_geom$sci_name)]
-  }, numeric(1))
-  pl$frac <- pmin(frac, 1)
+  pl$w <- sqrt(1 / pl$range_km2) * pl$ep_wege
   wege_tbl[[lid]] <- pl |> group_by(layer, area_code) |>
-    summarise(wege = sum(sqrt(frac) * ep_wege, na.rm = TRUE), .groups = "drop")
-  tmsg("  WEGE: layer %s done (%d threatened species-area pairs)", lid, nrow(pl))
+    summarise(wege = sum(w),
+              wege_threatened = sum(ifelse(category %in% WEGE_THREATENED, w, 0)),
+              wege_share_dd_pct = round(100 * sum(ifelse(category %in% "DD", w, 0)) / sum(w), 1),
+              wege_top_species = paste(head(sci_name[order(-w)], 3), collapse = "; "),
+              wege_top1_pct = round(100 * max(w) / sum(w), 1),
+              .groups = "drop")
+  tmsg("  WEGE (IUCN ranges): layer %s done (%d species-area pairs)", lid, nrow(pl))
 }
 wege_tbl <- bind_rows(wege_tbl)
-if (!nrow(wege_tbl)) wege_tbl <- data.frame(layer = character(0), area_code = character(0), wege = numeric(0))
+if (!nrow(wege_tbl)) wege_tbl <- data.frame(layer = character(0), area_code = character(0), wege = numeric(0),
+                                            wege_threatened = numeric(0), wege_share_dd_pct = numeric(0),
+                                            wege_top_species = character(0))
 
 #..............................................................................
 #### 9. PER-AREA METRICS — same columns as the bird `metrics` table ####
@@ -1534,9 +1554,10 @@ area_info <- bind_rows(lapply(names(nci), function(lid) {
               area_sqkm = sum(area_sqkm), .groups = "drop")
 }))
 
-count_rr <- function(m, thr) sum(m$range_area_km2 <= thr & !(m$is_marine_only %in% TRUE), na.rm = TRUE)
+count_rr <- function(m, thr, col = "range_area_iucn_km2") sum(m[[col]] <= thr & !(m$is_marine_only %in% TRUE), na.rm = TRUE)
 
 build_metrics <- function(b) {
+  rc <- if (b == "iucn") "range_area_iucn_km2" else "range_area_km2"     # range size that matches the basis
   pl <- presence_long |> filter(basis == b)
   per_area <- pl |> group_by(layer, area_code) |>
     summarise(spp = list(sort(unique(sci_name))), .groups = "drop")
@@ -1552,8 +1573,8 @@ build_metrics <- function(b) {
       n_endemic            = sum(m$endemic %in% TRUE),
       n_endemic_unknown    = sum(is.na(m$endemic)),
       n_marine             = sum(m$marine_class %in% c("marine_only", "marine_coastal")),
-      n_range_restricted   = count_rr(m, RANGE_THRESHOLD_KM2),
-      range_rarity         = sum(1 / m$range_area_km2[!is.na(m$range_area_km2) & m$range_area_km2 > 0]),
+      n_range_restricted   = count_rr(m, RANGE_THRESHOLD_KM2, rc),
+      range_rarity         = sum(1 / m[[rc]][!is.na(m[[rc]]) & m[[rc]] > 0 & !(m$is_marine_only %in% TRUE)]),
       n_outdated_assessment = sum(m$assessment_outdated %in% TRUE))
   })
   bind_cols(per_area |> mutate(spp_list = vapply(spp, paste, "", collapse = "; ")) |> select(-spp),
@@ -1586,12 +1607,26 @@ build_metrics <- function(b) {
 
 bases <- unique(presence_long$basis)
 rept_metrics_all <- bind_rows(lapply(bases, build_metrics))
+# 18 Nov 2026 (FULL RULE): in the "combined" rows (the report and dashboard basis) richness, composition and
+# endemism stay on GARD + IUCN-only species, but threatened, range-restricted and range rarity are taken from
+# the IUCN-range rows ("iucn" basis). The GARD values are kept in *_gard columns for comparison only.
+iu_cols <- rept_metrics_all |> filter(basis == "iucn") |>
+  select(layer, area_code, richness_iucn = richness, i_thr = n_threatened, i_rr = n_range_restricted, i_rar = range_rarity)
+rept_metrics_all <- rept_metrics_all |> left_join(iu_cols, by = c("layer", "area_code")) |>
+  mutate(n_threatened_gard = n_threatened, n_range_restricted_gard = n_range_restricted, range_rarity_gard = range_rarity,
+         n_threatened       = ifelse(basis == "combined", coalesce(i_thr, 0), n_threatened),
+         n_range_restricted = ifelse(basis == "combined", coalesce(i_rr, 0), n_range_restricted),
+         range_rarity       = ifelse(basis == "combined", coalesce(i_rar, 0), range_rarity),
+         richness_iucn      = coalesce(richness_iucn, 0),
+         pct_threatened     = ifelse(basis == "combined", ifelse(richness_iucn > 0, round(100 * n_threatened / richness_iucn, 1), 0), pct_threatened),
+         threat_score       = n_threatened) |>
+  select(-i_thr, -i_rr, -i_rar)
 save_table(rept_metrics_all |> filter(basis == "combined") |> select(-basis), "rept_metrics_combined")
 save_table(rept_metrics_all, "rept_metrics_all_bases")
 
 # --- Robustness of the threshold (the mammal 20k-vs-30k test) --------------
 # Do the SAME NCI areas come out on top if the threshold were 50% higher?
-pa_spp <- presence_long |> filter(layer == "pa", basis == "combined") |>
+pa_spp <- presence_long |> filter(layer == "pa", basis == "iucn") |>
   group_by(area_code) |> summarise(spp = list(unique(sci_name)), .groups = "drop")
 alt_thr <- RANGE_THRESHOLD_KM2 * 1.5
 rr_now <- vapply(pa_spp$spp, function(s) count_rr(sm[s], RANGE_THRESHOLD_KM2), numeric(1))
@@ -1683,6 +1718,21 @@ if (WRITE_SIMPLIFIED_RANGES) {
   saveRDS(simp, "Data/RDS/reptile_species_ranges_simplified.rds")
   tmsg("Simplified ranges: %d species, %.1f MB", nrow(simp),
        file.size("Data/RDS/reptile_species_ranges_simplified.rds") / 1e6)
+}
+
+# 18 Nov 2026 (FULL RULE): the IUCN ranges of every species that has one, simplified the same way. The
+# range-restricted map (fig_reptiles_rr_map_v1.R) now stacks these IUCN ranges, not GARD.
+if (!is.null(iucn_spp)) {
+  simp_i <- std_sf(iucn_spp) |>
+    sf::st_simplify(dTolerance = SIMPLIFY_TOL_M, preserveTopology = TRUE) |>
+    sf::st_make_valid() |>
+    sf::st_transform(4326)
+  simp_i <- simp_i[!sf::st_is_empty(simp_i), ] |>
+    left_join(spp_master |> select(sci_name, family, category, range_area_iucn_km2), by = "sci_name")
+  dir.create("Data/RDS", showWarnings = FALSE)
+  saveRDS(simp_i, "Data/RDS/reptile_species_iucn_ranges_simplified.rds")
+  tmsg("Simplified IUCN ranges: %d species, %.1f MB", nrow(simp_i),
+       file.size("Data/RDS/reptile_species_iucn_ranges_simplified.rds") / 1e6)
 }
 
 tmsg("=== REPTILE PIPELINE DONE ===")

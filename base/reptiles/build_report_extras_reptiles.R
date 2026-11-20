@@ -24,7 +24,7 @@
 #                                   inside NCI areas against the baseline share
 #   T21b_rr_by_country.csv          range-restricted species per country
 #                                   (five countries) and per country in NCI areas
-#   A1_annex_all_nci_areas.csv      one row per NCI area (all 185): headline numbers
+#   A1_annex_all_nci_areas.csv      one row per NCI area (all of them): headline numbers
 #   M1_record_funnel.csv            Methods: GBIF records kept at each step
 #   M3_country_decisions.csv        Methods: verdicts on out-of-country pairs
 #   report_numbers_extra.csv        every number quoted from these tables
@@ -46,7 +46,8 @@ RR_DIR  <- "Docs/Report_supp/Reptiles/figures_rr/"
 RDS_DIR <- "Data/RDS/"
 OUT_DIR <- "Docs/Report_supp/Reptiles/report_tables/"
 DECISIONS_FILE <- "Data/Lists/List of Reptiles/reptile_occ_country_review_decisions.csv"
-BASIS       <- "gard"           # range basis of the report
+BASIS       <- "gard"           # range basis for richness (GARD)
+IBASIS      <- "iucn"           # 18 Nov 2026 FULL RULE: IUCN ranges for threatened, range-restricted, elevation-band threat
 LAYER       <- "pa"
 RECENT_YEAR <- 2000
 THREATENED  <- c("CR", "EN", "VU")
@@ -99,8 +100,9 @@ areas <- mets |> filter(layer == LAYER) |> distinct(area_code, .keep_all = TRUE)
   left_join(pres |> filter(layer == LAYER) |> distinct(area_code, area_country), by = "area_code") |>
   mutate(country = unname(ISO_NAME[area_country]))
 nm_of <- function(codes) areas$nci_area[match(codes, areas$area_code)]
-pres_r <- pres |> filter(layer == LAYER, basis == BASIS)
-thr_pred <- spp |> filter(sci_name %in% pres_r$sci_name, category %in% THREATENED)
+pres_r <- pres |> filter(layer == LAYER, basis == BASIS)       # GARD
+pres_i <- pres |> filter(layer == LAYER, basis == IBASIS)      # IUCN ranges
+thr_pred <- spp |> filter(sci_name %in% pres_i$sci_name, category %in% THREATENED)   # threatened: IUCN range touches an NCI area
 # last year each species was recorded ANYWHERE in the five countries
 yr_max <- function(y) { y <- y[!is.na(y)]; if (length(y)) max(y) else NA_integer_ }
 country_seen <- as.data.table(ctry_rec)[, .(last_year_5c = yr_max(year), records_5c = .N,
@@ -130,7 +132,7 @@ for (s in unique(t18$status)) num("4.4", paste("  ...", s), sum(t18$status == s)
 #### 3. T19 — THE FIELDWORK "WANTED LIST" ####
 recorded_any <- unique(rec$sci_name)
 t19 <- thr_pred |> filter(!sci_name %in% recorded_any) |>
-  left_join(pres_r |> group_by(sci_name) |> summarise(n_nci_areas = n_distinct(area_code),
+  left_join(pres_i |> group_by(sci_name) |> summarise(n_nci_areas = n_distinct(area_code),
             nci_areas = paste(head(sort(unique(nm_of(area_code))), 6), collapse = "; "), .groups = "drop"), by = "sci_name") |>
   left_join(as.data.frame(country_seen), by = "sci_name") |>
   transmute(sci_name, family = family_report, category, endemic, range_restricted,
@@ -148,7 +150,7 @@ for (s in unique(t19$note)) num("4.4", paste("  ...", s), sum(t19$note == s))
 
 ad_pa <- adeq |> filter(layer == LAYER) |> group_by(area_code) |>
   summarise(groups_adequate = sum(adequacy == "adequate"), .groups = "drop")
-wanted_area <- pres_r |> filter(sci_name %in% thr_pred$sci_name) |> distinct(area_code, sci_name) |>
+wanted_area <- pres_i |> filter(sci_name %in% thr_pred$sci_name) |> distinct(area_code, sci_name) |>
   mutate(recorded_here = paste(area_code, sci_name) %in% paste(rec$area_code, rec$sci_name)) |>
   group_by(area_code) |> summarise(threatened_predicted = n(), threatened_confirmed = sum(recorded_here),
                                    threatened_not_yet_found = sum(!recorded_here), .groups = "drop")
@@ -162,7 +164,7 @@ num("4.4", "reserves where >= 8 predicted threatened species have never been rec
 num("4.4", "reserves where >= 5 predicted threatened species have never been recorded", sum(t19b$threatened_not_yet_found >= 5))
 
 #### 4. T20 — ELEVATION BANDS ####
-pa_spp <- spp |> filter(sci_name %in% pres_r$sci_name) |>
+pa_spp <- spp |> filter(sci_name %in% pres_i$sci_name) |>      # IUCN ranges (Red List metrics by band)
   mutate(elev_mid = ifelse(!is.na(elev_min) & !is.na(elev_max), (elev_min + elev_max) / 2, coalesce(elev_min, elev_max)),
          band = cut(elev_mid, ELEV_BANDS, labels = ELEV_LABELS, right = FALSE))
 t20 <- pa_spp |> mutate(band = ifelse(is.na(band), "No elevation data", as.character(band))) |>
@@ -219,7 +221,7 @@ if (requireNamespace("terra", quietly = TRUE)) {
 
 #### 6. T21b — RANGE-RESTRICTED SPECIES PER COUNTRY ####
 rr_set <- spp$sci_name[spp$range_restricted %in% TRUE]
-t21b <- pres |> filter(basis == BASIS, sci_name %in% rr_set, layer %in% c("country", LAYER)) |>
+t21b <- pres |> filter(basis == IBASIS, sci_name %in% rr_set, layer %in% c("country", LAYER)) |>
   distinct(layer, area_country, sci_name) |> count(layer, area_country, name = "n") |>
   mutate(country = unname(ISO_NAME[area_country]))
 t21b <- merge(t21b[t21b$layer == "country", c("country", "n")], t21b[t21b$layer == LAYER, c("country", "n")],
@@ -249,7 +251,7 @@ a1 <- a1 |> left_join(t19b |> select(area_code, threatened_not_yet_found), by = 
   mutate(threatened_not_yet_found = coalesce(threatened_not_yet_found, 0L)) |>
   arrange(country, desc(species_predicted_gard))
 save_t(a1, "A1_annex_all_nci_areas")
-num("A1", "note", "threatened/endemic/range-restricted/WEGE in A1 are on the combined basis (GARD + IUCN-only species), as WEGE in the report")
+num("A1", "note", "A1 (18 Nov 2026 full rule): species and endemic on GARD + IUCN-only species; threatened, range-restricted and WEGE on the IUCN ranges")
 
 #### 8. METHODS TABLES ####
 m1 <- funnel |> mutate(kept_pct_of_start = pct(records, records[1], 1), removed = c(0, -diff(records)))

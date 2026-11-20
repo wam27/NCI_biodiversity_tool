@@ -103,7 +103,8 @@ seen_class <- function(s) {
                    ly >= RECENT_YEAR      ~ paste0("Recorded since ", RECENT_YEAR),
                    TRUE                   ~ paste0("Last record before ", RECENT_YEAR))
 }
-thr_pred <- pred$id12[pred$threatened]; thr_conf <- conf$id12[conf$threatened]
+# 18 Nov 2026 (FULL RULE): predicted threatened / range-restricted = IUCN range touches an NCI area (pai)
+thr_pred <- pai$id12[pai$threatened]; thr_conf <- conf$id12[conf$threatened]
 seen_levels <- c(paste0("Recorded since ", RECENT_YEAR), paste0("Last record before ", RECENT_YEAR),
                  "Records without a date", "No record in NCI areas")
 seen_tab <- table(factor(seen_class(thr_pred), levels = seen_levels))
@@ -121,7 +122,7 @@ numbers <- bind_rows(
   row("  predicted threatened species confirmed by records", sprintf("%d of %d (%s)", sum(thr_pred %in% conf_ids), length(thr_pred), pct_lab(mean(thr_pred %in% conf_ids)))),
   row(paste0("  confirmed threatened species with NO dated record since ", RECENT_YEAR), sum(seen_class(thr_conf) != paste0("Recorded since ", RECENT_YEAR))),
   row("endemic to one country", sum(conf$endemic_country), sum(pred$endemic_country)),
-  row("range-restricted (IUCN range <= 20,000 km2)", sum(conf$restricted), sum(pred$restricted)),
+  row("range-restricted (IUCN range <= 20,000 km2)", sum(conf$restricted), sum(pai$restricted)),
   row("predicted AND confirmed (both sources)", length(both_ids)),
   row("predicted, not yet confirmed (survey gap)", nrow(pred) - length(both_ids)),
   row("confirmed, not predicted by the maps", length(setdiff(conf_ids, pa_ids))),

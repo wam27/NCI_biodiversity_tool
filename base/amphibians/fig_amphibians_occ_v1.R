@@ -72,11 +72,10 @@ IUCN_LABS <- c(LC = "Least Concern", NT = "Near Threatened", VU = "Vulnerable",
                EN = "Endangered", CR = "Critically Endangered",
                DD = "Data Deficient", NE = "Not Evaluated")
 # detection groups as named by the occurrence script -> page labels
-GROUP_LABS <- c("direct-developing frogs" = "Rain frogs\n(direct developers)",
-                "tree & glass frogs"      = "Tree & glass\nfrogs",
-                "other frogs & toads"     = "Other frogs\n& toads",
-                "salamanders"             = "Salamanders",
-                "caecilians"              = "Caecilians")
+# Nov 2026: three groups (Simon's review) - must match the occurrence script
+GROUP_LABS <- c("frogs & toads" = "Frogs & toads",
+                "salamanders"   = "Salamanders",
+                "caecilians"    = "Caecilians")
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 sf::sf_use_s2(FALSE)
@@ -162,6 +161,14 @@ SHORT_NAME_FIX <- c(
 per_area <- per_area |> left_join(area_names, by = "area_code") |>
   mutate(label = short_name(norm_name),
          label = ifelse(label %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[label], label))
+# Nov 2026: a few NCI areas share one short name (e.g. two "Cazaderos", two "Pisaca"). Bar charts need
+# unique labels, so repeated names get the area code added. Built from ALL areas of the layer so that
+# every page labels them the same way.
+all_lab <- short_name(area_names$norm_name)
+all_lab <- unname(ifelse(all_lab %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[all_lab], all_lab))
+dup_lab <- unique(all_lab[duplicated(all_lab)])
+per_area$label <- ifelse(per_area$label %in% dup_lab, paste0(per_area$label, " (", per_area$area_code, ")"), per_area$label)
+if (length(dup_lab)) message("Areas sharing a name (code added to the label): ", paste(dup_lab, collapse = ", "))
 
 rec$source <- ifelse(rec$basisOfRecord %in% SPECIMEN_BASIS, "Museum specimens",
               ifelse(rec$datasetKey == INAT_KEY, "iNaturalist", "Other field observations"))

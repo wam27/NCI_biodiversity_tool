@@ -150,6 +150,14 @@ SHORT_NAME_FIX <- c(
   "Acmus Fuentes de Agua Para Pastaza"           = "Acmus Fuentes de Agua para Pastaza")
 per_area$label <- short_name(per_area$norm_name)
 per_area$label <- ifelse(per_area$label %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[per_area$label], per_area$label)
+# Nov 2026: a few NCI areas share one short name (e.g. two "Cazaderos", two "Pisaca"). Bar charts need
+# unique labels, so repeated names get the area code added. Built from ALL areas of the layer so that
+# every page labels them the same way.
+all_lab <- short_name(area_names$norm_name)
+all_lab <- unname(ifelse(all_lab %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[all_lab], all_lab))
+dup_lab <- unique(all_lab[duplicated(all_lab)])
+per_area$label <- ifelse(per_area$label %in% dup_lab, paste0(per_area$label, " (", per_area$area_code, ")"), per_area$label)
+if (length(dup_lab)) message("Areas sharing a name (code added to the label): ", paste(dup_lab, collapse = ", "))
 
 layer_spp <- spp |> filter(sci_name %in% pres_l$sci_name)
 

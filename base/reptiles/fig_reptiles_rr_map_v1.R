@@ -6,9 +6,12 @@
 # WHAT THIS DOES
 #   The reptile version of the "Range-restricted species" page of Report
 #   No. 03. For mammals that page stacked Area of Habitat (AOH) maps; no AOH
-#   maps exist for reptiles, so here we stack the GARD 1.7 RANGE MAPS of the
-#   range-restricted species instead (decision 10 Oct 2026). Each 1-km cell
-#   counts how many range-restricted species' ranges cover it.
+#   maps exist for reptiles, so here we stack RANGE MAPS of the range-restricted
+#   species instead (decision 10 Oct 2026). Each 1-km cell counts how many
+#   range-restricted species' ranges cover it.
+#   18 Nov 2026 (FULL RULE, as mammals): the IUCN range maps are stacked (file
+#   reptile_species_iucn_ranges_simplified.rds written by the master script),
+#   and a species belongs to the NCI set when its IUCN range touches an NCI area.
 #
 #   HONEST LABEL: range maps are drawn generously (they include unsuitable
 #   habitat inside the outline), so this map shows where narrow-range
@@ -68,15 +71,16 @@ read_tab <- function(name) {
 }
 spp  <- read_tab("rept_spp_master")
 pres <- read_tab("reptile_species_by_area_long")
-rng  <- readRDS(file.path(RDS_DIR, "reptile_species_ranges_simplified.rds"))
+f_iucn <- file.path(RDS_DIR, "reptile_species_iucn_ranges_simplified.rds")
+if (!file.exists(f_iucn)) stop("reptile_species_iucn_ranges_simplified.rds not found: run build_master_data_reptiles_v3.R (18 Nov 2026 version) first")
+rng  <- readRDS(f_iucn)
 pa   <- readRDS(file.path(RDS_DIR, "pa_sf.rds"))
 ctry <- readRDS(file.path(RDS_DIR, "countries_sf.rds"))
 
 rr_all <- spp$sci_name[spp$range_restricted %in% TRUE]
 sets <- list(
-  nci            = intersect(rr_all, pres$sci_name[pres$layer == "pa" & pres$basis == "gard"]),
-  five_countries = intersect(rr_all, pres$sci_name[pres$layer == "country" & pres$basis == "gard"]))
-rng <- rng[rng$range_source == "GARD", ]                       # GARD basis, as the report
+  nci            = intersect(rr_all, pres$sci_name[pres$layer == "pa" & pres$basis == "iucn"]),
+  five_countries = intersect(rr_all, pres$sci_name[pres$layer == "country" & pres$basis == "iucn"]))
 message(sprintf("Range-restricted species: %d in NCI areas, %d in the five countries",
                 length(sets$nci), length(sets$five_countries)))
 
@@ -171,5 +175,5 @@ for (v in VERSIONS) {
 nums <- do.call(rbind, numbers)
 write.csv(nums, file.path(OUT_DIR, "rr_map_numbers.csv"), row.names = FALSE, fileEncoding = "UTF-8")
 print(nums, row.names = FALSE)
-message("\nDone. Caption: 'Cumulative GARD 1.7 range maps of range-restricted reptiles ",
-        "(global range < 10,000 km2); range maps, not Area of Habitat.'")
+message("\nDone. Caption: 'Cumulative IUCN range maps of range-restricted reptiles ",
+        "(IUCN global range at or below the threshold in range_threshold_reptiles.csv); range maps, not Area of Habitat.'")

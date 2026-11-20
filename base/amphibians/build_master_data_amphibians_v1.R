@@ -158,10 +158,13 @@ IUCN_PRESENCE_KEEP <- c(1, 2)
 IUCN_ORIGIN_KEEP   <- c(1, 2)
 IUCN_SEASONAL_KEEP <- c(1, 2)
 
-# WEGE (Farooq et al. 2020): CR/EN/VU only, same weights as all other taxa.
+# WEGE (Farooq et al. 2020). Nov 2026 (Simon's review): exact Farooq version = every
+# assessed species counts, weighted by sqrt(1 / its whole global range) x extinction weight;
+# Data Deficient = VU weight (as in the authors' WEGE package); NE species are left out.
 WEGE_LAYERS     <- c("pa", "programs", "potenciales")
-EP_WEGE         <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513, EN = 0.4276, CR = 0.9688)
-WEGE_CATEGORIES <- c("CR", "EN", "VU")
+EP_WEGE         <- c(LC = 0.0009, NT = 0.0071, VU = 0.0513, EN = 0.4276, CR = 0.9688, DD = 0.0513)
+WEGE_CATEGORIES <- c("CR", "EN", "VU", "NT", "LC", "DD")
+WEGE_THREATENED <- c("CR", "EN", "VU")     # for the threatened-only comparison column
 
 ASSESSMENT_OUTDATED_YEARS <- 10
 CURRENT_YEAR <- as.integer(format(Sys.Date(), "%Y"))
@@ -1028,26 +1031,32 @@ print(table(rr_pa$category, useNA = "ifany"))
 save_table(spp_master, "amph_spp_master")
 
 #..............................................................................
-#### 8. WEGE (CR/EN/VU only, per species, never per polygon) ####
+#### 8. WEGE (Farooq et al. 2020, exactly as in the authors' WEGE R package) ####
 #..............................................................................
+# Nov 2026 (Simon's review): for every assessed species present in the area,
+#   WEGE = sum( sqrt(WE) x ER ),  WE = 1 / global range size (km2),
+#   ER = extinction-risk weight (LC .0009, NT .0071, VU .0513, EN .4276, CR .9688, DD = VU).
+# WE uses the species' WHOLE global range, not the part inside the area (this is
+# what get_wege() in Farooq's package does). So no range x area intersection is
+# needed any more, and this section now takes seconds instead of hours.
 wege_tbl <- list()
 for (lid in intersect(WEGE_LAYERS, names(nci))) {
   pl <- presence_long |> filter(layer == lid, basis == "iucn") |>
-    left_join(spp_master |> select(sci_name, ep_wege, range_area_km2), by = "sci_name") |> filter(!is.na(ep_wege))
+    left_join(spp_master |> select(sci_name, category, ep_wege, range_area_km2), by = "sci_name") |>
+    filter(!is.na(ep_wege), !is.na(range_area_km2), range_area_km2 > 0)
   if (!nrow(pl)) next
-  poly <- nci[[lid]]
-  pl$frac <- pmin(vapply(seq_len(nrow(pl)), function(k)
-    safe_inter_km2(sf::st_geometry(iucn_spp)[match(pl$sci_name[k], iucn_spp$sci_name)],
-                   sf::st_union(sf::st_geometry(poly)[poly$area_code == pl$area_code[k]]), pl$sci_name[k]) /
-      pl$range_area_km2[k], numeric(1)), 1)
+  pl$w <- sqrt(1 / pl$range_area_km2) * pl$ep_wege
   wege_tbl[[lid]] <- pl |> group_by(layer, area_code) |>
-    summarise(wege = sum(sqrt(frac) * ep_wege, na.rm = TRUE),
-              wege_top_species = paste(head(sci_name[order(-sqrt(frac) * ep_wege)], 3), collapse = "; "),
+    summarise(wege = sum(w),
+              wege_threatened = sum(ifelse(category %in% WEGE_THREATENED, w, 0)),
+              wege_share_dd_pct = round(100 * sum(ifelse(category %in% "DD", w, 0)) / sum(w), 1),
+              wege_top_species = paste(head(sci_name[order(-w)], 3), collapse = "; "),
               .groups = "drop")
-  tmsg("  WEGE: layer %s done (%d threatened species-area pairs)", lid, nrow(pl))
+  tmsg("  WEGE: layer %s done (%d species-area pairs)", lid, nrow(pl))
 }
 wege_tbl <- bind_rows(wege_tbl)
 if (!nrow(wege_tbl)) wege_tbl <- data.frame(layer = character(0), area_code = character(0), wege = numeric(0),
+                                            wege_threatened = numeric(0), wege_share_dd_pct = numeric(0),
                                             wege_top_species = character(0))
 
 #..............................................................................

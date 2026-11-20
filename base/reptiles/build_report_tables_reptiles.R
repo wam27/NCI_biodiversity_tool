@@ -62,7 +62,9 @@ setwd(PROJECT_DIR)
 IN_DIR  <- "Data/Lists/List of Reptiles/output_v3/"
 OCC_DIR <- "Data/Occurrences/REPTILES_GBIF/output/"
 OUT_DIR <- "Docs/Report_supp/Reptiles/report_tables/"
-BASIS   <- "gard"           # range basis of the report (as the infographic)
+BASIS   <- "gard"           # range basis for richness, families, endemism, global responsibility (as the infographic)
+IBASIS  <- "iucn"           # 18 Nov 2026 FULL RULE: IUCN ranges for threatened, Red List, trends, threats, WEGE,
+                            # range rarity and range-restricted species (same rule as the mammal report)
 LAYER   <- "pa"             # NCI protected areas
 MIN_SPP_FOR_AGREEMENT <- 20 # §2.2: reserves with at least this many recorded species
 NEW_SPECIES_SINCE     <- 2000
@@ -133,7 +135,8 @@ nm_tab <- mets |> filter(layer == LAYER) |> distinct(area_code, norm_name) |>
          name = gsub("^Acus ", "ACUS ", name), name = gsub("^Acmus ", "ACMUS ", name))
 area_info <- pres |> filter(layer == LAYER) |> distinct(area_code, area_country) |>
   left_join(nm_tab, by = "area_code") |>
-  left_join(mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege), by = "area_code") |>
+  left_join(mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege,
+                                                     any_of(c("wege_threatened", "wege_share_dd_pct", "wege_top_species", "wege_top1_pct"))), by = "area_code") |>
   mutate(country = ISO_NAME[area_country])
 n_areas <- n_distinct(area_info$area_code)
 
@@ -149,7 +152,9 @@ spp$group <- ifelse(!is.na(spp$group) & spp$group %in% names(GROUP_LAB), GROUP_L
                     grp_of(spp$order, spp$family))
 # species sets
 pres_r  <- pres |> filter(layer == LAYER, basis == BASIS)
-pa_r    <- spp |> filter(sci_name %in% pres_r$sci_name)
+pa_r    <- spp |> filter(sci_name %in% pres_r$sci_name)          # GARD: richness, families, endemism
+pres_i  <- pres |> filter(layer == LAYER, basis == IBASIS)
+pa_i    <- spp |> filter(sci_name %in% pres_i$sci_name)          # IUCN: Red List metrics
 pa_o    <- unique(rec$sci_name)
 is_assessed <- function(cat) !is.na(cat) & cat != "NE"
 
@@ -158,8 +163,8 @@ lay_lab <- c(pa = "NCI Protected Areas", programs = "NCI Programs", potenciales 
              country = "Five-country total", wdpa = "WDPA network", kba = "Key Biodiversity Areas")
 units <- mets |> count(layer, name = "units")
 t01 <- tab01 |> filter(basis == BASIS) |>
-  select(layer, species_ranges = species, threatened, endemic, range_restricted, data_deficient, not_assessed) |>
-  left_join(tab01 |> filter(basis == "iucn") |> select(layer, species_iucn_ranges = species), by = "layer") |>
+  select(layer, species_ranges = species, endemic, data_deficient, not_assessed) |>
+  left_join(tab01 |> filter(basis == IBASIS) |> select(layer, species_iucn_ranges = species, threatened, range_restricted), by = "layer") |>
   left_join(as.data.frame(otot) |> select(layer, species_records = recorded, records,
                                           predicted_and_recorded), by = "layer") |>
   left_join(units, by = "layer") |>
@@ -268,15 +273,40 @@ if (!"chao2" %in% names(adq)) {
   adq$chao2 <- with(adq, ifelse(Q2 > 0, n_species_obs + ((n_cells - 1) / n_cells) * Q1^2 / (2 * Q2),
                                 n_species_obs + ((n_cells - 1) / n_cells) * Q1 * (Q1 - 1) / 2))
 }
+# Nov 2026: species PREDICTED by the range maps for the same reserve and detection
+# group (same group rule as the occurrence script), next to observed and Chao2.
+FOSSORIAL_FAMILIES <- c("Amphisbaenidae", "Typhlopidae", "Leptotyphlopidae", "Anomalepididae", "Aniliidae", "Rhineuridae")
+FOSSORIAL_GENERA   <- c("Atractus", "Geophis", "Adelphicos", "Bachia", "Calyptommatus", "Ninia", "Tantilla", "Stenorrhina")
+det_group <- function(sci) {
+  ord <- rdb$rdb_order[match(sci, rdb$sci_name)]; fam <- rdb$rdb_family[match(sci, rdb$sci_name)]
+  ord <- coalesce(ord, spp$order[match(sci, spp$sci_name)]); fam <- coalesce(fam, spp$family[match(sci, spp$sci_name)])
+  case_when(fam %in% FOSSORIAL_FAMILIES | sub(" .*", "", sci) %in% FOSSORIAL_GENERA ~ "fossorial",
+            fam %in% "Testudinidae" ~ "terrestrial",
+            ord %in% c("Testudines", "Crocodylia") ~ "aquatic",
+            TRUE ~ "terrestrial")
+}
+pred_g <- pres_r |> distinct(area_code, sci_name) |> mutate(group = det_group(sci_name)) |>
+  count(area_code, group, name = "predicted_by_maps")
 t05 <- adq |> filter(adequacy == "adequate") |>
   left_join(area_info |> select(area_code, name, country), by = "area_code") |>
+  left_join(pred_g, by = c("area_code", "group")) |>
   transmute(detection_group = group, reserve = name, country, observed = n_species_obs,
-            estimated = round(chao2, 1), coverage = round(coverage, 2), records_cells = n_cells,
+            estimated = round(chao2, 1), predicted_by_maps = coalesce(predicted_by_maps, 0L),
+            coverage = round(coverage, 2), records_cells = n_cells,
             completeness_pct = pct(n_species_obs, chao2)) |>
   arrange(detection_group, desc(coverage))
 save_t(t05, "T05_adequate_inventories")
+t05_all <- adq |> left_join(area_info |> select(area_code, name, country), by = "area_code") |>
+  left_join(pred_g, by = c("area_code", "group")) |>
+  transmute(detection_group = group, reserve = name, country, adequacy, observed = n_species_obs,
+            estimated = round(chao2, 1), predicted_by_maps = coalesce(predicted_by_maps, 0L),
+            coverage = round(coverage, 2), detections = n_detections, records_cells = n_cells) |>
+  arrange(reserve, detection_group)
+save_t(t05_all, "T05d_all_inventories")
+num("3", "adequate combos: observed / Chao2 / predicted by maps (sums)",
+    sprintf("%d / %.0f / %d", sum(t05$observed), sum(t05$estimated), sum(t05$predicted_by_maps)))
 n_groups <- n_distinct(adq$group)
-num("3", "area x group combinations assessed (185 x groups) / with any record / adequate",
+num("3", "area x group combinations assessed (NCI areas x groups) / with any record / adequate",
     sprintf("%d / %d / %d (%s%% of those with records)", n_areas * n_groups, nrow(adq), nrow(t05), pct(nrow(t05), nrow(adq))))
 num("3", "distinct reserves with at least one adequate inventory", n_distinct(t05$reserve))
 num("3", "adequate combinations by group", paste(names(table(t05$detection_group)), table(t05$detection_group),
@@ -350,56 +380,64 @@ num("2.2", "  => never predicted for any NCI area / recorded only outside their 
 cat_levels <- c("CR", "EN", "VU", "NT", "LC", "DD", "NE")
 cat_o <- spp$category[match(pa_o, spp$sci_name)]; cat_o[is.na(cat_o)] <- "NE"
 t06 <- data.frame(category = cat_levels,
-                  ranges = as.integer(table(factor(coalesce(pa_r$category, "NE"), cat_levels))),
+                  ranges = as.integer(table(factor(coalesce(pa_i$category, "NE"), cat_levels))),   # IUCN ranges
                   records = as.integer(table(factor(cat_o, cat_levels)))) |>
-  mutate(ranges_pct = pct(ranges, nrow(pa_r), 1), records_pct = pct(records, length(pa_o), 1))
+  mutate(ranges_pct = pct(ranges, nrow(pa_i), 1), records_pct = pct(records, length(pa_o), 1))
 t06 <- bind_rows(t06[1:3, ], data.frame(category = "Threatened (CR+EN+VU)", ranges = sum(t06$ranges[1:3]),
                                         records = sum(t06$records[1:3]),
-                                        ranges_pct = pct(sum(t06$ranges[1:3]), nrow(pa_r), 1),        # v1.2 fix
+                                        ranges_pct = pct(sum(t06$ranges[1:3]), nrow(pa_i), 1),        # v1.2 fix
                                         records_pct = pct(sum(t06$records[1:3]), length(pa_o), 1)),
                  t06[4:7, ])
 save_t(t06, "T06_iucn")
-thr_r <- pa_r$sci_name[pa_r$category %in% THREATENED]
-num("4", "threatened predicted / confirmed", sprintf("%d / %d (%s%%)", length(thr_r),
+thr_r <- pa_i$sci_name[pa_i$category %in% THREATENED]
+num("4", "species whose IUCN range touches an NCI area (basis of section 4)", nrow(pa_i))
+num("4", "comparison: threatened on the GARD maps (old basis)", sum(pa_r$category %in% THREATENED))
+num("4", "threatened on IUCN ranges / of them recorded", sprintf("%d / %d (%s%%)", length(thr_r),
                                                      sum(thr_r %in% pa_o), pct(sum(thr_r %in% pa_o), length(thr_r))))
 
-# WEGE top 10 (combined basis, as computed by the master)
-o_rich <- rec |> group_by(area_code) |> summarise(confirmed = n_distinct(sci_name), .groups = "drop")
-r_rich <- pres_r |> left_join(spp |> select(sci_name, category), by = "sci_name") |>
-  group_by(area_code) |> summarise(species = n_distinct(sci_name),
+# WEGE top 10 (IUCN ranges, as computed by the master since 18 Nov 2026)
+o_rich <- rec |> group_by(area_code) |> summarise(species_recorded = n_distinct(sci_name), .groups = "drop")
+r_rich <- pres_r |> group_by(area_code) |> summarise(species = n_distinct(sci_name), .groups = "drop")        # GARD
+i_rich <- pres_i |> left_join(spp |> select(sci_name, category), by = "sci_name") |>                         # IUCN
+  group_by(area_code) |> summarise(species_iucn = n_distinct(sci_name),
                                    threatened = n_distinct(sci_name[category %in% THREATENED]), .groups = "drop")
-t07 <- area_info |> filter(!is.na(wege)) |> left_join(r_rich, by = "area_code") |>
-  left_join(o_rich, by = "area_code") |> mutate(confirmed = coalesce(confirmed, 0L)) |>
+t07 <- area_info |> filter(!is.na(wege)) |> left_join(r_rich, by = "area_code") |> left_join(i_rich, by = "area_code") |>
+  left_join(o_rich, by = "area_code") |> mutate(species_recorded = coalesce(species_recorded, 0L)) |>
   arrange(desc(wege)) |> slice_head(n = 10) |>
-  transmute(nci_area = name, country, species, confirmed, threatened, wege = round(wege, 3))
+  transmute(nci_area = name, country, area_km2 = round(area_sqkm), species, species_iucn, species_recorded, threatened,
+            wege = signif(wege, 3), wege_x100 = round(100 * wege, 2),
+            wege_threatened_only = if ("wege_threatened" %in% names(area_info)) signif(wege_threatened, 3) else NA_real_,
+            wege_top1_pct = if ("wege_top1_pct" %in% names(area_info)) wege_top1_pct else NA_real_,
+            drivers = if ("wege_top_species" %in% names(area_info)) wege_top_species else NA_character_)
 save_t(t07, "T07_wege_top10")
 
 # threatened by family (denominator: assessed species, as in Report No. 3)
-fam_t <- pa_r |> filter(is_assessed(category)) |> group_by(family = family_report) |>
+fam_t <- pa_i |> filter(is_assessed(category)) |> group_by(family = family_report) |>
   summarise(present = n(), threatened = sum(category %in% THREATENED),
             CR = sum(category == "CR"), EN = sum(category == "EN"), VU = sum(category == "VU"), .groups = "drop") |>
   mutate(pct = pct(threatened, present)) |> filter(threatened > 0) |> arrange(desc(pct), desc(threatened))
 save_t(fam_t, "T08_threat_by_family")
-grp_t <- pa_r |> group_by(group) |>
+grp_t <- pa_i |> group_by(group) |>
   summarise(present = n(), assessed = sum(is_assessed(category)), threatened = sum(category %in% THREATENED),
             data_deficient = sum(category %in% "DD"), not_assessed = sum(!is_assessed(category)), .groups = "drop") |>
   mutate(pct_threatened_of_assessed = pct(threatened, assessed)) |> arrange(desc(pct_threatened_of_assessed))
 save_t(grp_t, "T08b_threat_by_group")
 
-t09 <- pa_r |> filter(is_assessed(category)) |>
+t09 <- pa_i |> filter(is_assessed(category)) |>
   mutate(trend = ifelse(is.na(population_trend) | population_trend == "", "Unknown", population_trend)) |>
   count(trend, name = "ranges") |> mutate(pct = pct(ranges, sum(ranges), 1)) |> arrange(desc(ranges))
 save_t(t09, "T09_trends")
 
 #### 7. §5 — ASSESSMENT GAPS ####
-rr_r <- pa_r |> filter(range_restricted %in% TRUE)
+rr_r <- pa_i |> filter(range_restricted %in% TRUE)      # IUCN range <= threshold AND IUCN range touches an NCI area
+# GARD row: only the assessment gap (NE, DD); threatened counts belong to the IUCN basis (section 4)
 t10 <- data.frame(
-  set = c("All predicted species", "Range-restricted species"),
+  set = c("All predicted species (GARD)", "Range-restricted species (IUCN ranges)"),
   species = c(nrow(pa_r), nrow(rr_r)),
   not_assessed_NE = c(sum(!is_assessed(pa_r$category)), sum(!is_assessed(rr_r$category))),
   data_deficient = c(sum(pa_r$category %in% "DD"), sum(rr_r$category %in% "DD")),
-  threatened = c(sum(pa_r$category %in% THREATENED), sum(rr_r$category %in% THREATENED)),
-  least_concern = c(sum(pa_r$category %in% "LC"), sum(rr_r$category %in% "LC")),
+  threatened = c(NA, sum(rr_r$category %in% THREATENED)),
+  least_concern = c(NA, sum(rr_r$category %in% "LC")),
   outdated_assessment = c(sum(pa_r$assessment_outdated %in% TRUE), sum(rr_r$assessment_outdated %in% TRUE))) |>
   mutate(no_usable_status_pct = pct(not_assessed_NE + data_deficient, species))
 save_t(t10, "T10_assessment_gaps")
@@ -429,7 +467,7 @@ t12 <- rr_r |> count(group, name = "species") |> mutate(pct = pct(species, sum(s
 t12 <- bind_rows(t12, rr_r |> count(group = paste("  family:", family_report), name = "species") |>
                    arrange(desc(species)) |> slice_head(n = 6) |> mutate(pct = pct(species, nrow(rr_r))))
 save_t(t12, "T12_range_restricted")
-rr_area <- pres_r |> filter(sci_name %in% rr_r$sci_name) |> count(area_code, name = "range_restricted")
+rr_area <- pres_i |> filter(sci_name %in% rr_r$sci_name) |> count(area_code, name = "range_restricted")
 rr_all  <- area_info |> select(area_code, name, country) |> left_join(rr_area, by = "area_code") |>
   mutate(range_restricted = coalesce(range_restricted, 0L))
 num("6.2", "reserves with >= 1 range-restricted species", sum(rr_all$range_restricted > 0))
@@ -456,10 +494,10 @@ num("6.3", "share of the world's reptiles predicted in NCI areas",
 
 #### 9. §7 — NCI IN CONTEXT (five countries, WDPA, KBA) ####
 lay_sets <- function(l) {
-  r <- unique(pres$sci_name[pres$layer == l & pres$basis == BASIS])
-  s <- spp[spp$sci_name %in% r, ]
-  c(species = length(r), threatened = sum(s$category %in% THREATENED), endemic = sum(s$endemic %in% TRUE),
-    range_restricted = sum(s$range_restricted %in% TRUE),
+  r <- unique(pres$sci_name[pres$layer == l & pres$basis == BASIS]); s <- spp[spp$sci_name %in% r, ]       # GARD
+  ri <- unique(pres$sci_name[pres$layer == l & pres$basis == IBASIS]); si <- spp[spp$sci_name %in% ri, ]  # IUCN
+  c(species = length(r), species_iucn = length(ri), threatened = sum(si$category %in% THREATENED), endemic = sum(s$endemic %in% TRUE),
+    range_restricted = sum(si$range_restricted %in% TRUE),
     confirmed = otot$recorded[otot$layer == l][1])
 }
 ctx <- sapply(c("pa", "country", "wdpa", "kba"), lay_sets)
@@ -491,7 +529,7 @@ num("7", "median species per unit (GARD basis): pa / wdpa / kba",
     paste(mean_rich$layer, mean_rich$median_gard, collapse = "; "))
 
 #### 10. §8 — THREATS AND CONSERVATION ACTIONS ####
-sp_thr <- pa_r |> filter(!is.na(threat_codes), threat_codes != "") |> select(sci_name, threat_codes)
+sp_thr <- pa_i |> filter(!is.na(threat_codes), threat_codes != "") |> select(sci_name, threat_codes)      # Red List data: IUCN basis
 long_thr <- data.frame(sci_name = rep(sp_thr$sci_name, lengths(strsplit(sp_thr$threat_codes, ";\\s*"))),
                        code = trimws(unlist(strsplit(sp_thr$threat_codes, ";\\s*"))))
 long_thr$l1 <- sub("_.*", "", long_thr$code)
@@ -505,18 +543,18 @@ spec <- bind_rows(lapply(names(THREAT_SPECIAL), function(k) {
              pct_of_species_with_threats = pct(length(s), nrow(sp_thr)))
 }))
 save_t(bind_rows(t15b, spec), "T15b_threats_overall")
-num("8", "predicted species with IUCN threat information", sprintf("%d of %d", nrow(sp_thr), nrow(pa_r)))
-area_thr <- pres_r |> inner_join(long_thr |> distinct(sci_name, l1), by = "sci_name", relationship = "many-to-many") |>
+num("8", "species (IUCN ranges) with IUCN threat information", sprintf("%d of %d", nrow(sp_thr), nrow(pa_i)))
+area_thr <- pres_i |> inner_join(long_thr |> distinct(sci_name, l1), by = "sci_name", relationship = "many-to-many") |>
   count(area_code, l1, name = "species") |> group_by(area_code) |>
   slice_max(species, n = 1, with_ties = FALSE) |> ungroup() |> mutate(predominant = THREAT_L1[l1])
 t15 <- area_thr |> count(predominant, name = "areas") |> mutate(pct = pct(areas, n_areas)) |> arrange(desc(areas))
 save_t(t15, "T15_threats_by_area")
 hunted <- unique(long_thr$sci_name[long_thr$code == "5_1_1"])
-h_area <- pres_r |> filter(sci_name %in% hunted) |> count(area_code, name = "n")
+h_area <- pres_i |> filter(sci_name %in% hunted) |> count(area_code, name = "n")
 num("8", "areas with >= 1 species targeted by hunting/collecting (5.1.1)", sprintf("%d of %d", nrow(h_area), n_areas))
 num("8", "median / max targeted species per area", sprintf("%s / %s", median(c(h_area$n, rep(0, n_areas - nrow(h_area)))),
                                                          max(h_area$n)))
-act <- pa_r |> filter(!is.na(conservation_actions), conservation_actions != "")
+act <- pa_i |> filter(!is.na(conservation_actions), conservation_actions != "")
 act_l <- trimws(unlist(strsplit(act$conservation_actions, ";")))
 num("8", "most cited conservation actions (species)", paste(head(names(sort(table(act_l), decreasing = TRUE)), 5),
                                                              head(sort(table(act_l), decreasing = TRUE), 5), collapse = "; "))

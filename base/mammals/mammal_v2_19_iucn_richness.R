@@ -25,6 +25,16 @@
 #    (the five countries only, so a species that also lives in Brazil is NOT endemic). The log shows how
 #    the result changes at 90% and 99%.
 #
+# 18 Nov 2026 (FULL RULE, user decision): MDD v1.2 for taxonomy and "what lives where" (richness, families,
+#   global responsibility, occurrences, country endemism); IUCN ranges for everything tied to a Red List
+#   status or an IUCN threshold (threatened counts, WEGE, range rarity, range-restricted, AOH map).
+#   This script therefore now ALSO writes the two files that scripts 11, 17, 18f, 18g and the figure
+#   scripts read for those metrics:
+#     Data/Lists/List of Mammals/v2/mammal_v12_iucn_area_long.csv   id12 x layer x area_code (IUCN range touches the area)
+#     Data/Lists/List of Mammals/v2/mammal_v12_iucn_species.csv     id12, iucn_range_km2, rr_iucn_20k, endemic_iucn ...
+#   RUN ORDER NOW: 09 -> 10 -> 19 -> 11 -> 15 -> 16 -> 18f -> 17 -> 18g -> figure scripts.
+#   (19 is fast on a re-run: the IUCN polygons are already processed in the checkpoint files.)
+#
 # OUTPUTS
 #   Docs/Report_supp/Mammals/report_tables_v2/T01b_layers_iucn_basis.csv      (the table you asked for)
 #   Docs/Report_supp/Mammals/report_tables_v2/T01c_iucn_vs_mdd_species_pa.csv (species in one basis only, NCI areas)
@@ -86,7 +96,7 @@ main <- function() {
   names(nci) <- names(LAYER_FILES)
   for (lid in names(nci)) cat(sprintf("layer %-11s %5d polygons\n", lid, nrow(nci[[lid]])))
   cat("country area codes:", paste(nci$country$area_code, collapse = " | "), "\n")
-  if (nrow(nci$pa) != 185) warning("The pa layer has ", nrow(nci$pa), " polygons, not 185.")
+  if (nrow(nci$pa) != 190) warning("The pa layer has ", nrow(nci$pa), " polygons, not 190 (Nov 2026 layer).")
 
   hdr("3. IUCN polygons -> range, areas touched, country shares (resumable)")
   ckd <- if (file.exists(CK_D)) read.csv(CK_D, stringsAsFactors = FALSE, encoding = "UTF-8") else
@@ -161,6 +171,15 @@ main <- function() {
   pop$top_country <- cs$area_code[order(-cs$km2_in_area)][match(pop$id12, cs$id12[order(-cs$km2_in_area)])]
   pop$endemic <- !is.na(pop$top_share) & pop$top_share >= ENDEMIC_FRAC & !pop$marine
 
+  # 18 Nov 2026: the two files that carry the IUCN basis to scripts 11, 17, 18f, 18g and the figures
+  write.csv(pm, file.path(IN, "mammal_v12_iucn_area_long.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+  isp <- pop[, c("id12", "name12", "family", "realm_class", "iucn_name", "iucn_category", "has_range", "range_km2", "rr", "endemic", "top_share")]
+  names(isp)[names(isp) == "range_km2"] <- "iucn_range_km2"; names(isp)[names(isp) == "rr"] <- "rr_iucn_20k"
+  names(isp)[names(isp) == "endemic"] <- "endemic_iucn"; names(isp)[names(isp) == "top_share"] <- "iucn_top_country_share"
+  write.csv(isp, file.path(IN, "mammal_v12_iucn_species.csv"), row.names = FALSE, fileEncoding = "UTF-8")
+  cat(sprintf("written: mammal_v12_iucn_area_long.csv (%d species x area rows) and mammal_v12_iucn_species.csv (%d species, %d with an IUCN range)\n",
+              nrow(pm), nrow(isp), sum(isp$has_range)))
+
   hdr("5. Layer table (Table 1, IUCN basis)")
   mdd <- lg[lg$id12 %in% pop$id12, ]                                  # MDD presence (marine included), same species set
   mar_ids <- pop$id12[pop$marine]
@@ -188,10 +207,10 @@ main <- function() {
   cat(sprintf("NCI areas: IUCN basis %d species | MDD (marine included) %d | both %d | only IUCN %d | only MDD %d\n",
               length(ids_pa), length(unique(mdd$id12[mdd$layer == "pa"])), t1$in_both[t1$layer == "pa"], t1$only_iucn[t1$layer == "pa"], t1$only_mdd[t1$layer == "pa"]))
   rr_pa <- pop$id12[pop$rr & pop$id12 %in% ids_pa]
-  cat(sprintf("range-restricted in NCI areas on the IUCN-touch basis: %d (script 17 / report: 67 using the MDD list of species in the areas; a difference means the IUCN range touches areas the MDD map does not, or the reverse)\n", length(rr_pa)))
+  cat(sprintf("range-restricted in NCI areas on the IUCN-touch basis: %d (this is the number the report uses since 18 Nov 2026 (full rule))\n", length(rr_pa)))
   for (f in c(0.90, 0.95, 0.99)) cat(sprintf("country-endemic in NCI areas at share >= %.2f: %d (five countries: %d)\n", f,
         sum(pop$id12 %in% ids_pa & !is.na(pop$top_share) & pop$top_share >= f), sum(!is.na(pop$top_share) & pop$top_share >= f)))
-  cat(sprintf("threatened (CR/EN/VU) in NCI areas, IUCN basis: %d (of which marine %d) | MDD basis in the report: 77 (5 marine)\n", sum(pop$threatened[pop$id12 %in% ids_pa]), sum(pop$threatened[pop$id12 %in% ids_pa] & pop$marine[pop$id12 %in% ids_pa])))
+  cat(sprintf("threatened (CR/EN/VU) in NCI areas, IUCN basis: %d (of which marine %d) | the report uses this IUCN number since 18 Nov 2026\n", sum(pop$threatened[pop$id12 %in% ids_pa]), sum(pop$threatened[pop$id12 %in% ids_pa] & pop$marine[pop$id12 %in% ids_pa])))
   nm0 <- pop[!pop$has_range & pop$id12 %in% unique(mdd$id12[mdd$layer == "pa"]), ]
   cat(sprintf("MDD species of NCI areas with NO IUCN range (cannot be counted on this basis): %d (marine: %d)\n", nrow(nm0), sum(nm0$marine)))
   mar_pa <- pop[pop$marine & pop$id12 %in% unique(mdd$id12[mdd$layer == "pa"]), ]

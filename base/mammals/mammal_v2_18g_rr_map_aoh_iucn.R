@@ -46,6 +46,10 @@ COLOUR_STRETCH <- "sqrt"
 PA_LINE  <- 0.12
 DPI      <- 300
 MAP_EXTENT <- "andes"         # "andes" = Colombia to Bolivia (as before); "all" = also Mexico
+# Species to leave OFF the habitat map (they still count in every table). Empty = draw all (decision 19 Nov 2026:
+# many small-range Lumbierres rasters are close to the range outline, so none is singled out; the report text
+# explains the straight/round edges, e.g. Thomasomys vulcani). Example: c("Thomasomys vulcani")
+AOH_MAP_EXCLUDE <- character(0)
 VERSIONS <- c("nci", "five_countries")
 # v2: cut every habitat raster to the species' OWN MDD v1.2 range map (habitat inside BOTH).
 # Why: some species are narrow-range in MDD (a recent split) but their AOH raster belongs to the
@@ -70,7 +74,9 @@ main <- function() {
   rr  <- read.csv(file.path(OUT_DIR, "rr_iucn_species.csv"), stringsAsFactors = FALSE, encoding = "UTF-8")
   sp  <- b[b$id12 %in% lg$id12 & b$realm_class != "marine" & b$id12 %in% rr$id12[rr$rr_iucn_20k], ]
   sp$iucn_range_km2 <- rr$iucn_range_km2[match(sp$id12, rr$id12)]
-  sets <- list(nci = sp$id12[sp$id12 %in% lg$id12[lg$layer == "pa"]], five_countries = sp$id12[sp$id12 %in% lg$id12[lg$layer == "country"]])
+  # 18 Nov 2026 (FULL RULE): the NCI set = range-restricted species whose IUCN range touches an NCI area (script 19)
+  il <- rd("mammal_v12_iucn_area_long.csv")
+  sets <- list(nci = sp$id12[sp$id12 %in% il$id12[il$layer == "pa"]], five_countries = sp$id12[sp$id12 %in% il$id12[il$layer == "country"]])
   cat(sprintf("range-restricted species: %d in NCI areas | %d in the five countries\n", length(sets$nci), length(sets$five_countries)))
 
   tifs <- list.files(AOH_ROOT, pattern = "\\.tif$", recursive = TRUE, full.names = TRUE)
@@ -82,6 +88,9 @@ main <- function() {
   # IUCN name first: the Lumbierres rasters are named by IUCN taxonomy
   sp$tif <- ifelse(!is.na(cand2) & cand2 %in% names(idx), idx[cand2], ifelse(cand1 %in% names(idx), idx[cand1], NA_character_))
   sp$aoh_found_by <- ifelse(!is.na(cand2) & cand2 %in% names(idx), "IUCN name", ifelse(cand1 %in% names(idx), "v1.2 name", "no AOH raster"))
+  ex <- sp$name12 %in% AOH_MAP_EXCLUDE
+  sp$tif[ex] <- NA_character_; sp$aoh_found_by[ex] <- "excluded: raster is the range outline"
+  cat(sprintf("excluded from the map (habitat raster = range outline): %s\n", paste(sp$name12[ex], collapse = ", ")))
   for (v in names(sets)) cat(sprintf("   %-15s AOH raster found for %d of %d species (v1.2 name %d, IUCN name %d)\n", v,
       sum(!is.na(sp$tif[sp$id12 %in% sets[[v]]])), length(sets[[v]]),
       sum(sp$aoh_found_by[sp$id12 %in% sets[[v]]] == "v1.2 name"), sum(sp$aoh_found_by[sp$id12 %in% sets[[v]]] == "IUCN name")))
@@ -147,13 +156,14 @@ main <- function() {
   dup <- which(!is.na(sp$tif) & is.na(sp$aoh_status))             # second MDD species sharing a raster: same status, counted once
   for (i in dup) { j <- which(sp$tif == sp$tif[i] & !is.na(sp$aoh_status))[1]; if (!is.na(j)) { sp$aoh_status[i] <- sp$aoh_status[j]; sp$n_cells_raw[i] <- sp$n_cells_raw[j]; sp$n_cells_used[i] <- sp$n_cells_used[j] } }
   sp$aoh_status[is.na(sp$aoh_status)] <- "no AOH raster"
+  sp$aoh_status[sp$name12 %in% AOH_MAP_EXCLUDE] <- "excluded: raster is the range outline"
   # n_cells_raw = 1-km cells of the AOH raster; n_cells_used = after the cut to the MDD map; a large drop = the AOH raster
   # belongs to a broader (IUCN) species concept than the MDD species
   sp$pct_kept <- round(100 * sp$n_cells_used / sp$n_cells_raw)
   write.csv(sp[sp$id12 %in% sets$five_countries, c("id12", "name12", "family", "map_area_km2", "iucn_range_km2", "iucn_first", "aoh_found_by", "aoh_status",
             "n_cells_raw", "n_cells_used", "pct_kept", "tif")], file.path(OUT_DIR, "rr_iucn_species_aoh_status.csv"), row.names = FALSE, fileEncoding = "UTF-8")
   dd <- sp[sp$id12 %in% sets$five_countries & !is.na(sp$pct_kept) & sp$pct_kept < 50, c("name12", "aoh_found_by", "n_cells_raw", "n_cells_used", "pct_kept")]
-  cat(sprintf("\nSpecies where less than half of the AOH raster lies inside the MDD map: %d (the cause of the wedges)\n", nrow(dd)))
+  cat(sprintf(if (MASK_BY_MDD) "\nSpecies where less than half of the AOH raster lies inside the MDD map: %d (the cause of the wedges)\n" else "\nSpecies with less than half of their AOH cells inside the mapped region (rest lies outside the five countries): %d\n", nrow(dd)))
   if (nrow(dd)) print(dd[order(dd$pct_kept), ], row.names = FALSE)
 
   cat("\n===== 3. Maps =====\n")
@@ -167,7 +177,16 @@ main <- function() {
     cnt <- integer(terra::ncell(tmpl)); for (id in ok) { cc <- cells_of[[as.character(id)]]; cnt[cc] <- cnt[cc] + 1L }
     acc <- terra::rast(tmpl); terra::values(acc) <- cnt
     acc <- terra::mask(acc, land); acc[acc == 0] <- NA
-    terra::writeRaster(acc, file.path(OUT_DIR, sprintf("rr_iucn_aoh_richness_%s_%dkm_%s.tif", v, CELL_KM, TAG)), overwrite = TRUE)
+    # Windows cannot replace a .tif that is open elsewhere (ArcGIS Pro, QGIS, or a raster from an
+    # earlier run still loaded in this R session). If that happens, the new raster is saved under a
+    # name with the date and time instead, and the script carries on with the maps.
+    f_tif <- file.path(OUT_DIR, sprintf("rr_iucn_aoh_richness_%s_%dkm_%s.tif", v, CELL_KM, TAG))
+    ok_w <- tryCatch({ terra::writeRaster(acc, f_tif, overwrite = TRUE); TRUE }, error = function(e) FALSE)
+    if (!ok_w) {
+      f_tif <- sub("\\.tif$", format(Sys.time(), "_%Y%m%d_%H%M.tif"), f_tif)
+      terra::writeRaster(acc, f_tif, overwrite = TRUE)
+      cat("   NOTE: the old .tif is locked (open in ArcGIS/QGIS?). Saved as", basename(f_tif), "\n")
+    }
     mx <- terra::global(acc, "max", na.rm = TRUE)[1, 1]
     ex <- terra::extract(acc, terra::vect(pa_m), fun = max, na.rm = TRUE, touches = TRUE)
     pa_max <- suppressWarnings(as.numeric(ex[, 2])); pa_max[!is.finite(pa_max)] <- 0

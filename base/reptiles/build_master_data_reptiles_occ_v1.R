@@ -195,7 +195,11 @@ RESCUE_BASIS         <- c("HUMAN_OBSERVATION")
 RDB_COUNTRY_LIST_DIR <- "Data/Lists/List of Reptiles/"
 COUNTRY_DECISIONS    <- "Data/Lists/List of Reptiles/reptile_occ_country_review_decisions.csv"
 
-# Detection groups (reptile equivalent of the Voss & Emmons mammal guilds).
+# Detection groups. Nov 2026 (Simon's review): THREE groups by habitat and survey
+# method:  terrestrial = lizards, snakes and tortoises (visual encounter search);
+#          fossorial   = burrowing species (lists below);
+#          aquatic     = freshwater and sea turtles, and crocodilians.
+# (Earlier version: lizards | snakes | fossorial | turtles & crocodilians.)
 # Fossorial = live underground, almost never seen by casual observers.
 FOSSORIAL_FAMILIES <- c("Amphisbaenidae", "Typhlopidae", "Leptotyphlopidae", "Anomalepididae",
                         "Aniliidae", "Rhineuridae")
@@ -554,9 +558,9 @@ grp_of <- function(sci, fam) {
   ord <- rdb$rdb_order[match(sci, rdb$sci_name)]
   genus <- sub(" .*", "", sci)
   dplyr::case_when(fam %in% FOSSORIAL_FAMILIES | genus %in% FOSSORIAL_GENERA ~ "fossorial",
-                   ord %in% c("Testudines", "Crocodylia")                    ~ "turtles & crocodilians",
-                   ord %in% "Serpentes"                                      ~ "snakes",
-                   TRUE                                                      ~ "lizards")
+                   fam %in% "Testudinidae"                                   ~ "terrestrial",   # tortoises
+                   ord %in% c("Testudines", "Crocodylia")                    ~ "aquatic",
+                   TRUE                                                      ~ "terrestrial")   # lizards & snakes
 }
 rec_area[, fam26 := rdb$rdb_family[match(sci_name, rdb$sci_name)]]
 rec_area[, group := grp_of(sci_name, fam26)]

@@ -49,15 +49,18 @@ fam_tab <- sort(table(pa$family_lab), decreasing = TRUE)
 ord_tab <- sort(table(pa$order_lab), decreasing = TRUE)
 per_country <- pres_pa |> left_join(pm |> select(area_code, pais), by = "area_code") |>
   distinct(pais, id12) |> count(pais, name = "species") |> arrange(desc(species))
-cat_tab <- table(factor(pa$cat_show, levels = names(IUCN_COLS)))
-trend_tab <- trend_table(pa)
-n_assessed <- sum(pa$cat_show %in% setdiff(names(IUCN_COLS), "NE"))
-n_thr <- sum(pa$threatened)
-un <- rrl[rrl$in_nci_areas %in% c(TRUE, "TRUE", 1) & rrl$no_iucn_range %in% c(TRUE, "TRUE", 1), ]
+# 18 Nov 2026 (FULL RULE): Red List donut, trends, threatened and range-restricted on the IUCN ranges (pai);
+# richness, families, orders, countries and endemism on the MDD maps (pa).
+cat_tab <- table(factor(pai$cat_show, levels = names(IUCN_COLS)))
+trend_tab <- trend_table(pai)
+n_assessed <- sum(pai$cat_show %in% setdiff(names(IUCN_COLS), "NE"))
+n_thr <- sum(pai$threatened)
+un <- rrl[rrl$id12 %in% pa_ids & rrl$no_iucn_range %in% c(TRUE, "TRUE", 1), ]     # no IUCN range: only the MDD map places them
 nonmar <- pa[pa$realm_class != "marine", ]
 
 numbers <- bind_rows(
-  data.frame(item = "basis", value = "MDD v1.2 range maps (richness); IUCN range for range-restricted"),
+  data.frame(item = "basis", value = "MDD v1.2 maps: richness, families, countries, endemic | IUCN ranges: Red List, threatened, trends, range-restricted"),
+  data.frame(item = "species whose IUCN range touches an NCI area", value = as.character(nrow(pai))),
   data.frame(item = "species", value = as.character(nrow(pa))),
   data.frame(item = "  non-marine / marine", value = sprintf("%d / %d", nrow(nonmar), sum(pa$realm_class == "marine"))),
   data.frame(item = "families", value = as.character(length(fam_tab))),
@@ -66,14 +69,14 @@ numbers <- bind_rows(
   data.frame(item = paste("order:", names(ord_tab)[1:5]), value = paste(as.integer(ord_tab[1:5]), "spp")),
   data.frame(item = paste("species in", per_country$pais), value = as.character(per_country$species)),
   data.frame(item = "threatened species (CR+EN+VU)", value = sprintf("%d (%s of assessed species)", n_thr, pct_lab(n_thr / n_assessed))),
-  data.frame(item = "  CR / EN / VU", value = sprintf("%d / %d / %d", sum(pa$cat_show == "CR"), sum(pa$cat_show == "EN"), sum(pa$cat_show == "VU"))),
+  data.frame(item = "  CR / EN / VU", value = sprintf("%d / %d / %d", sum(pai$cat_show == "CR"), sum(pai$cat_show == "EN"), sum(pai$cat_show == "VU"))),
   data.frame(item = "endemic to one country", value = as.character(sum(pa$endemic_country))),
-  data.frame(item = "range-restricted (IUCN range <= 20,000 km2)", value = as.character(sum(pa$restricted))),
-  data.frame(item = "  ... of which threatened", value = as.character(sum(pa$restricted & pa$threatened))),
-  data.frame(item = "  ... of which Data Deficient or not evaluated", value = as.character(sum(pa$restricted & pa$cat_show %in% c("DD", "NE")))),
+  data.frame(item = "range-restricted (IUCN range <= 20,000 km2)", value = as.character(sum(pai$restricted))),
+  data.frame(item = "  ... of which threatened", value = as.character(sum(pai$restricted & pai$threatened))),
+  data.frame(item = "  ... of which Data Deficient or not evaluated", value = as.character(sum(pai$restricted & pai$cat_show %in% c("DD", "NE")))),
   data.frame(item = "species that could NOT be classified (no IUCN range)", value = as.character(nrow(un))),
   data.frame(item = "share of the world's living wild mammals", value = sprintf("%s of %s (%.1f%%)", fmt(nrow(pa)), fmt(nrow(world)), 100 * nrow(pa) / nrow(world))),
-  data.frame(item = paste("IUCN", names(cat_tab)), value = sprintf("%d (%.1f%%)", as.integer(cat_tab), 100 * cat_tab / sum(cat_tab))),
+  data.frame(item = paste("IUCN (IUCN ranges)", names(cat_tab)), value = sprintf("%d (%.1f%%)", as.integer(cat_tab), 100 * cat_tab / sum(cat_tab))),
   data.frame(item = paste("trend", names(trend_tab)), value = sprintf("%d (%s)", as.integer(trend_tab), pct_lab(trend_tab / sum(trend_tab)))),
   data.frame(item = "areas with at least one range-restricted species", value = sprintf("%d of %d", sum(per_area$n_rr > 0), n_areas))
 )
@@ -153,5 +156,5 @@ message("\nTop range-restricted areas:"); print(as.data.frame(rr_top[, c("label"
 message("\nArea labels used (add a SHORT_NAME_FIX line in fig_mammals_common.R for any you want changed):")
 print(sort(unique(c(as.character(top$label), as.character(topt$label), as.character(rr_top$label), as.character(rar_top$label)))))
 message("\nDone. Figures in ", OUT_DIR,
-        "\nLabel the page: 'Richness: MDD v1.2 range maps. Range-restricted: IUCN global range <= 20,000 km2 (native, extant).'",
+        "\nLabel the page: 'Richness: MDD v1.2 range maps. Red List, threatened and range-restricted (IUCN range <= 20,000 km2): IUCN ranges (native, extant).'",
         "\nFootnote: '", nrow(un), " species have no usable IUCN range and are not classified.'")

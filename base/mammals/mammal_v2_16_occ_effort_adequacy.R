@@ -34,12 +34,13 @@ coverage_fn <- function(sp, cell) {
   inc <- unique(data.table(sp, cell)); Tn <- uniqueN(inc$cell); U <- nrow(inc)
   f <- inc[, .N, by = sp]$N; S <- length(f)
   if (U == 0 || Tn < 2)       # coverage is not defined with a single occupied cell
-    return(list(n_species_obs = S, n_species_est = S, n_cells = Tn, n_detections = U, Q1 = sum(f == 1), Q2 = sum(f == 2), coverage = NA_real_))
+    return(list(n_species_obs = as.numeric(S), n_species_est = as.numeric(S), n_cells = as.numeric(Tn), n_detections = as.numeric(U),
+                Q1 = as.numeric(sum(f == 1)), Q2 = as.numeric(sum(f == 2)), coverage = NA_real_))   # as.numeric: every group must return the SAME column types (fix 12 Nov 2026)
   x  <- list(a = c(Tn, f))
   di <- suppressWarnings(suppressMessages(iNEXT::DataInfo(x, datatype = "incidence_freq")))
   ce <- suppressWarnings(suppressMessages(iNEXT::ChaoRichness(x, datatype = "incidence_freq")))
-  list(n_species_obs = di$S.obs[1], n_species_est = round(ce$Estimator[1], 1), n_cells = di$T[1], n_detections = di$U[1],
-       Q1 = di$Q1[1], Q2 = di$Q2[1], coverage = round(di$SC[1], 3))
+  list(n_species_obs = as.numeric(di$S.obs[1]), n_species_est = as.numeric(round(ce$Estimator[1], 1)), n_cells = as.numeric(di$T[1]),
+       n_detections = as.numeric(di$U[1]), Q1 = as.numeric(di$Q1[1]), Q2 = as.numeric(di$Q2[1]), coverage = as.numeric(round(di$SC[1], 3)))
 }
 
 main <- function() {

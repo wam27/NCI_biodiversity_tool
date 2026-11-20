@@ -51,6 +51,10 @@ rd <- function(f) {
 b   <- rd("mammal_v12_backbone.csv")
 lk  <- rd("mammal_v12_iucn_link.csv")
 lg  <- rd("mammal_v12_species_area_long.csv")
+# 18 Nov 2026 (FULL RULE): richness, families, endemism on the MDD maps; threatened, Red List, trends and
+# range-restricted on the IUCN ranges (species x area file written by script 19).
+if (!file.exists(file.path(IN, "mammal_v12_iucn_area_long.csv"))) stop("mammal_v12_iucn_area_long.csv not found: run script 19 first")
+il  <- rd("mammal_v12_iucn_area_long.csv")
 met <- rd("mammal_v12_metrics_by_area.csv")
 if (!file.exists(RR_CSV)) stop("rr_iucn_species.csv not found - run mammal_v2_18f_rr_iucn_list.R first")
 rrl <- as.data.frame(data.table::fread(RR_CSV, encoding = "UTF-8", showProgress = FALSE))
@@ -76,24 +80,28 @@ world <- bx[(bx$extinct %in% 0 | is.na(bx$extinct)) & (bx$domestic %in% 0 | is.n
 
 # ---- NCI protected areas: names, countries, species by area (ranges) ----
 pm <- met |> filter(layer == LAYER) |> select(area_code, norm_name, pais, area_km2, range_rarity)
-pres_pa <- lg |> filter(layer == LAYER) |> distinct(area_code, id12)
+pres_pa <- lg |> filter(layer == LAYER) |> distinct(area_code, id12)          # MDD maps
 pa_ids  <- unique(pres_pa$id12)
-pa      <- bx[bx$id12 %in% pa_ids, ]
+pa      <- bx[bx$id12 %in% pa_ids, ]                                        # MDD: richness, families, endemism
+pres_pa_i <- il |> filter(layer == LAYER) |> distinct(area_code, id12)      # IUCN ranges
+pa_i_ids  <- unique(pres_pa_i$id12)
+pai       <- bx[bx$id12 %in% pa_i_ids, ]                                    # IUCN: threatened, Red List, trends, range-restricted
 n_areas <- nrow(pm)
 
-per_area_R <- pres_pa |>
+per_area_R <- pres_pa |> group_by(area_code) |> summarise(richness = n_distinct(id12), .groups = "drop")
+per_area_I <- pres_pa_i |>
   left_join(bx |> select(id12, threatened, restricted), by = "id12") |>
   group_by(area_code) |>
-  summarise(richness = n_distinct(id12), n_threatened = n_distinct(id12[threatened]),
-            n_rr = n_distinct(id12[restricted]), .groups = "drop")
-per_area_R <- pm |> left_join(per_area_R, by = "area_code") |>
+  summarise(n_threatened = n_distinct(id12[threatened]), n_rr = n_distinct(id12[restricted]), .groups = "drop")
+per_area_R <- pm |> left_join(per_area_R, by = "area_code") |> left_join(per_area_I, by = "area_code") |>
   mutate(across(c(richness, n_threatened, n_rr), ~ coalesce(.x, 0L)))
 
 # Short display names, same rules as the reptile and amphibian pages ("ACUS PROVINCIAL DE PASTAZA" -> "Acus Pastaza").
 SMALL <- c("de", "del", "la", "las", "los", "el", "y", "e")
 title_es <- function(x) vapply(strsplit(tolower(x), " "), function(w)
   paste(ifelse(seq_along(w) > 1 & w %in% SMALL, w, paste0(toupper(substr(w, 1, 1)), substring(w, 2))), collapse = " "), "")
-short_name <- function(x) { x <- title_es(x); x <- gsub("^Acus Provincial [Dd]e ", "Acus ", x); gsub("^Comunal ", "", x) }
+# Nov 2026 (Simon): keep the official form of the names, e.g. "ACUS Provincial de Pastaza", "Comunal Tamshiyacu Tahuayo".
+short_name <- function(x) { x <- title_es(x); gsub("^Acus Provincial [Dd]e ", "Acus Provincial de ", x) }
 SHORT_NAME_FIX <- c(
   "Canones de los Rios Melcocho y Santo Domingo" = "R\u00edos Melcocho y Santo Domingo",
   "Cuchillas de el Tigre, el Calon y la Osa"     = "El Tigre, El Cal\u00f3n y La Osa",
@@ -109,9 +117,18 @@ SHORT_NAME_FIX <- c(
   "Selva Pluvial Central las Siete Sabias - Esperanza de Vida" = "Selva Pluvial Central las Siete Sabias",
   "Parque la Colorada de Alamos"                 = "Parque La Colorada de \u00c1lamos",
   "Cienaga de Barbacoas"                         = "Ci\u00e9naga de Barbacoas",
-  "Acmus Fuentes de Agua Para Pastaza"           = "Acmus Fuentes de Agua para Pastaza")
+  "Acmus Fuentes de Agua Para Pastaza"           = "Acmus Fuentes de Agua para Pastaza",
+  "Estrella Hidrica de Caldas"                   = "Estrella H\u00eddrica de Caldas",
+  "Rio Negro Sopladora"                          = "R\u00edo Negro Sopladora",
+  "Shaushi-pueblo Viejo-san Vicente"             = "Shaushi-Pueblo Viejo-San Vicente",
+  "Huambalo la Moya"                             = "Huambal\u00f3 La Moya")
 pm$label <- short_name(pm$norm_name)
 pm$label <- ifelse(pm$label %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[pm$label], pm$label)
+pm$label <- sub("^Acmus ", "ACMUS ", sub("^Acus ", "ACUS ", pm$label))       # ACUS / ACMUS in capitals, as in the report tables
+# Nov 2026: areas that share one short name (two "Cazaderos", two "Pisaca") get the area code added,
+# because the bar charts need unique labels.
+dup_lab <- unique(pm$label[duplicated(pm$label)])
+pm$label <- ifelse(pm$label %in% dup_lab, paste0(pm$label, " (", pm$area_code, ")"), pm$label)
 per_area_R$label <- pm$label[match(per_area_R$area_code, pm$area_code)]
 pm$country_ok <- tolower(iconv(pm$pais, to = "ASCII//TRANSLIT")) %in% ZOOM_NAMES
 
