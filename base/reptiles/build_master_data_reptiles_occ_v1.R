@@ -77,7 +77,9 @@ t_start <- proc.time()
 tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["elapsed"]]), sprintf(...))
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+# use Z:/NCI_2026 unless PROJECT_DIR already points to a project folder (only my test copies do that);
+# a PROJECT_DIR left over from another script can no longer send the run to the wrong folder
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"
 setwd(PROJECT_DIR)
 
 GBIF_DIR    <- "Data/Occurrences/REPTILES_GBIF/raw/"         # where the download .zip is

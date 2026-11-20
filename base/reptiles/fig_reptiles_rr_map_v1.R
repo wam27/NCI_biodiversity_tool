@@ -41,7 +41,7 @@ library(dplyr)
 library(ggplot2)
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 
 IN_DIR  <- "Data/Lists/List of Reptiles/output_v3/"

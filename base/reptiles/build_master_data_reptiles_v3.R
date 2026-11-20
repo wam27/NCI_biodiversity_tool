@@ -134,7 +134,9 @@ tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["ela
 #..............................................................................
 
 # (this exists() check only lets me test the script on fake data; leave it)
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+# use Z:/NCI_2026 unless PROJECT_DIR already points to a project folder (only my test copies do that);
+# a PROJECT_DIR left over from another script can no longer send the run to the wrong folder
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"
 setwd(PROJECT_DIR)
 
 # --- Inputs -------------------------------------------------------------------
@@ -198,7 +200,7 @@ COMPUTE_GLOBAL_GARD_Q1 <- TRUE
 # DELETE the file (or set USE_RANGE_CACHE <- FALSE) if you change GARD_PATH,
 # IUCN_RANGE_DIR, the NCI layers, or the IUCN presence/origin filters.
 USE_RANGE_CACHE <- TRUE
-RANGE_CACHE     <- "Data/Lists/List of Reptiles/cache/ranges_read_v3.rds"
+RANGE_CACHE     <- "Data/Lists/List of Reptiles/cache/ranges_read_v4_extant_native.rds"   # new name = new filter (19 Nov); the v3 cache is left untouched
 
 # Range-based endemism fallback: a species counts as endemic to one country
 # if at least this share of its GARD range falls inside that country.
@@ -208,11 +210,13 @@ ENDEMIC_RANGE_SHARE <- 0.98   # calibrated on your data, Oct 2026 (see section 6
 
 # IUCN range polygon filters (codes from the IUCN spatial-data standard)
 #   presence: 1 Extant, 2 Probably Extant, 3 Possibly Extant, 4 Possibly Extinct
-#   (4 is KEPT on purpose — the mammal pipeline lost 3 Critically Endangered
-#    species by dropping it; mammal bug #4)
 #   origin: 1 Native, 2 Reintroduced
-IUCN_PRESENCE_KEEP <- c(1, 2, 3, 4)
-IUCN_ORIGIN_KEEP   <- c(1, 2)
+# 19 Nov 2026: SAME RULE AS THE MAMMAL REPORT (scripts 18f/19): only extant (1)
+# and native (1) parts of each IUCN range count, so every report has one Methods
+# sentence. (Was c(1,2,3,4) / c(1,2).) A species whose map has no extant native
+# part drops out of the IUCN set (it still counts in GARD richness).
+IUCN_PRESENCE_KEEP <- c(1)
+IUCN_ORIGIN_KEEP   <- c(1)
 
 # WEGE (Weighted Endemism including Global Endangerment, Farooq et al. 2020).
 # Computed for these layers (same choice as mammals).
