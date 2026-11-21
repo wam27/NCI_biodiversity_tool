@@ -2,7 +2,7 @@
 #                 NCI BIODIVERSITY DASHBOARD — REPTILE PIPELINE
 #                     build_master_data_reptiles_v3.R
 #..............................................................................
-# 
+#
 # WHAT THIS SCRIPT DOES (plain language)
 #   It answers "which reptile species live in each NCI area, and how many of
 #   them are threatened, endemic or range-restricted?" for the same 6 spatial
@@ -1242,6 +1242,35 @@ species_in_layer <- function(spp_sf, lid, basis) {
              sci_name  = rep(spp_sf$sci_name, lengths(hits)),
              stringsAsFactors = FALSE)
 }
+
+# --- 20 Nov 2026 (user decision): Red List assessed but NO IUCN map ----------
+# The IUCN basis drives every Red List measure (threatened, Red List mix, trends,
+# range-restricted, WEGE). Some assessed species have no IUCN map at all - mainly
+# turtles and tortoises assessed in 1996 (e.g. Chelonoidis denticulatus,
+# Podocnemis unifilis). For THESE ONLY, their GARD map stands in on the IUCN basis.
+# A species whose IUCN map exists but misses the NCI areas is NOT replaced (that
+# is a real disagreement between the maps, and IUCN decides).
+IUCN_FALLBACK_TO_GARD <- TRUE
+gard_fallback <- character(0)
+if (IUCN_FALLBACK_TO_GARD && !is.null(iucn_spp)) {
+  gard_fallback <- spp_master$sci_name[spp_master$category %in% WEGE_CATEGORIES &
+                                       !spp_master$in_iucn_map & spp_master$in_gard &
+                                       !(spp_master$extinct %in% TRUE)]
+  if (length(gard_fallback)) {
+    fb <- gard_spp[gard_spp$sci_name %in% gard_fallback, ]
+    fb <- sf::st_sf(sci_name = fb$sci_name, range_area_iucn_km2 = fb$range_area_gard_km2,
+                    geometry = sf::st_geometry(fb))
+    iucn_spp <- rbind(sf::st_sf(sci_name = iucn_spp$sci_name,
+                                range_area_iucn_km2 = iucn_spp$range_area_iucn_km2,
+                                geometry = sf::st_geometry(iucn_spp)), fb)
+    i_fb <- match(gard_fallback, spp_master$sci_name)
+    spp_master$range_area_iucn_km2[i_fb] <- spp_master$range_area_gard_km2[i_fb]
+    message(sprintf("\nAssessed species with no IUCN map: their GARD map is used on the IUCN basis (%d species):",
+                    length(gard_fallback)))
+    print(spp_master[i_fb, c("sci_name", "family_report", "category")], row.names = FALSE)
+  }
+}
+spp_master$iucn_map_from_gard <- spp_master$sci_name %in% gard_fallback
 
 presence_long <- list()
 for (lid in names(nci)) {
