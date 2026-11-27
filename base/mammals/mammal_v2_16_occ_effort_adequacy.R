@@ -94,6 +94,17 @@ main <- function() {
   sp[okg, `:=`(guild = gg$guild_major[jg[okg]], method = "genus_rule")]
   j <- match(tolower(sp$family), fm$fam); okf <- is.na(sp$guild) & !is.na(j) & fm$share[j] >= 0.8
   sp[okf, `:=`(guild = fm$guild_major[j[okf]], method = "family_rule")]
+  # 25 Nov 2026 (Simon's review, point 12): genera split in MDD v1.2 AFTER the old IUCN lookup was made, so neither
+  # the lookup nor the genus/family rules reach them. Assigned by hand from their biology:
+  #   Tlacuatzin (Mexican mouse opossums; T. canescens split into 5 species in 2018): small scansorial marsupials
+  #     caught in small-mammal traps, like Marmosa -> small_terrestrial
+  #   Metachirus (brown four-eyed opossums; M. nudicaudatus split): terrestrial, live-trap/camera size, like Philander
+  #     -> conspicuous_terrestrial
+  # None of these species is recorded inside an NCI protected area, so no number of Report No. 03 changes.
+  MANUAL_GUILD <- c(Tlacuatzin = "small_terrestrial", Metachirus = "conspicuous_terrestrial")
+  okm <- is.na(sp$guild) & sp$genus %in% names(MANUAL_GUILD)
+  sp[okm, `:=`(guild = unname(MANUAL_GUILD[genus]), method = "expert_rule")]
+  say("expert rule (genera split after the lookup): %d species -> %s", sum(okm), paste(sp$name12[okm], collapse = ", "))
   sp[is.na(guild), `:=`(guild = "unassigned", method = "none")]
   cat("\nGuild assignment of the species in this analysis (", nrow(sp), "):\n"); print(table(sp$method)); print(table(sp$guild))
   wr(sp[, .(id12, name12, family, order, guild, method)], "mammal_v12_guild_assignment.csv")

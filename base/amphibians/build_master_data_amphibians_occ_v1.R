@@ -80,7 +80,7 @@ t_start <- proc.time()
 tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["elapsed"]]), sprintf(...))
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 
 GBIF_DIR   <- "Data/Occurrences/AMPHIBIANS_GBIF/raw/"

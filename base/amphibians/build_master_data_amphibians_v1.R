@@ -68,7 +68,7 @@ tmsg <- function(...) message(sprintf("[%6.1fs] ", (proc.time() - t_start)[["ela
 #### 0. SETTINGS — the only section you should need to edit ####
 #..............................................................................
 
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"   # (exists() lets me test on fake data)
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 
 # --- Inputs -------------------------------------------------------------------
@@ -141,7 +141,7 @@ COMPUTE_GLOBAL_Q1    <- FALSE
 # later runs load it in seconds. DELETE it if you change IUCN_RANGE_DIR, the
 # NCI layers, or the presence/origin filters below.
 USE_RANGE_CACHE <- TRUE
-RANGE_CACHE     <- "Data/Lists/List of Amphibians/cache/ranges_read_v2.rds"   # v1.2: rebuilt once (hyphen fix)
+RANGE_CACHE     <- "Data/Lists/List of Amphibians/cache/ranges_read_v3_extant_native.rds"   # 22 Nov 2026: new filter (presence 1, origin 1) -> rebuilt once
 
 # Endemism, last fallback: share of the species' IUCN range inside one country
 ENDEMIC_RANGE_SHARE <- 0.98         # reptile value; the script prints a calibration
@@ -154,8 +154,10 @@ ENDEMIC_RANGE_SHARE <- 0.98         # reptile value; the script prints a calibra
 #   seasonal 1 Resident, 2 Breeding season     (kept; every amphibian polygon is 1)
 # Note: a species is still counted where it has an extant polygon even if IUCN
 # tags the species "CR (Possibly Extinct)"; that tag stays as an attribute.
-IUCN_PRESENCE_KEEP <- c(1, 2)
-IUCN_ORIGIN_KEEP   <- c(1, 2)
+# 22 Nov 2026: aligned with mammals and reptiles (Reports 03-04): presence 1 (Extant)
+# and origin 1 (Native) only. Before: presence 1-2 and origin 1-2. To go back, put c(1, 2).
+IUCN_PRESENCE_KEEP <- c(1)
+IUCN_ORIGIN_KEEP   <- c(1)
 IUCN_SEASONAL_KEEP <- c(1, 2)
 
 # WEGE (Farooq et al. 2020). Nov 2026 (Simon's review): exact Farooq version = every
@@ -557,6 +559,7 @@ if (USE_RANGE_CACHE && file.exists(RANGE_CACHE)) {
   # (Seasonal is not stored in that cache; all amphibian polygons are resident.)
   n0 <- nrow(iucn_rng)
   iucn_rng <- iucn_rng[iucn_rng$shp_presence %in% IUCN_PRESENCE_KEEP, ]
+  if ("shp_origin" %in% names(iucn_rng)) iucn_rng <- iucn_rng[iucn_rng$shp_origin %in% IUCN_ORIGIN_KEEP, ]
   if (nrow(iucn_rng) < n0) tmsg("  presence filter applied to the cache: %d -> %d polygons", n0, nrow(iucn_rng))
 } else {
   shp_files <- iucn_files("shp")
@@ -580,7 +583,8 @@ if (USE_RANGE_CACHE && file.exists(RANGE_CACHE)) {
       transmute(iucn_name    = to_binomial(.data[[nm]]),
                 iucn_family  = if (!is.na(fm)) title_family(.data[[fm]]) else NA_character_,
                 shp_category = if (!is.na(ct)) as.character(.data[[ct]]) else NA_character_,
-                shp_presence = as.integer(.data[[pr]]))
+                shp_presence = as.integer(.data[[pr]]),
+                shp_origin   = as.integer(.data[[og]]))
   }) |> bind_rows() |>
     filter(!is.na(iucn_name)) |>
     sf::st_make_valid() |> sf::st_transform(EQUAL_AREA_CRS) |> sf::st_make_valid()
@@ -1051,13 +1055,16 @@ for (lid in intersect(WEGE_LAYERS, names(nci))) {
               wege_threatened = sum(ifelse(category %in% WEGE_THREATENED, w, 0)),
               wege_share_dd_pct = round(100 * sum(ifelse(category %in% "DD", w, 0)) / sum(w), 1),
               wege_top_species = paste(head(sci_name[order(-w)], 3), collapse = "; "),
+              wege_top1_pct = round(100 * max(w) / sum(w), 1),   # 22 Nov: share of the score from the top species
+              wege_without_top1 = sum(w) - max(w),               # robustness: score without that species
               .groups = "drop")
   tmsg("  WEGE: layer %s done (%d species-area pairs)", lid, nrow(pl))
 }
 wege_tbl <- bind_rows(wege_tbl)
 if (!nrow(wege_tbl)) wege_tbl <- data.frame(layer = character(0), area_code = character(0), wege = numeric(0),
                                             wege_threatened = numeric(0), wege_share_dd_pct = numeric(0),
-                                            wege_top_species = character(0))
+                                            wege_top_species = character(0), wege_top1_pct = numeric(0),
+                                            wege_without_top1 = numeric(0))
 
 #..............................................................................
 #### 9. PER-AREA METRICS — same columns as the bird / reptile `metrics` table ####

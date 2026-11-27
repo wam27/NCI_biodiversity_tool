@@ -67,6 +67,70 @@ rd <- function(f) { x <- read.csv(file.path(IN, f), check.names = FALSE, strings
   if ("area_code" %in% names(x)) x$area_code <- as.character(x$area_code); x }
 png_dev <- if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"
 
+# ---- 21 Nov 2026: five-country map as ONE page = Andes panel + Mexico inset ----------------
+# The five-country map shows ALL range-restricted species of the five countries (inside NCI
+# units and in the gaps). Mexico is far from the Andes, so it is drawn as an inset with the SAME
+# colour scale. Three files: *_andes.png, *_mexico.png (to arrange yourself in Canva) and
+# *_two_panel.png (Andes page with the Mexico inset). If the inset covers land, change INSET_POS
+# (left, bottom, width, height as fractions of the page) and re-run.
+INSET_POS <- c(x = 0.56, y = 0.70, w = 0.42, h = 0.27)
+two_panel <- function(ras, df, mx, ctry_m, pa_m, pa_names, pa_max, parts, nm, legend_title, out_file) {
+  is_mx <- grepl("mexico", nm)
+  views <- list(andes = sf::st_bbox(parts[!is_mx, ]), mexico = sf::st_bbox(parts[is_mx, ]))
+  mk <- function(bb, legend) {
+    ggplot() +
+      geom_sf(data = ctry_m, fill = BG_COL, colour = "grey60", linewidth = 0.25) +
+      geom_raster(data = df, aes(x, y, fill = n)) +
+      geom_sf(data = ctry_m, fill = NA, colour = "grey60", linewidth = 0.25) +
+      geom_sf(data = pa_m, fill = NA, colour = scales::alpha("white", 0.9), linewidth = PA_LINE * 1.5) +
+      scale_fill_gradientn(colours = RAMP, name = legend_title, trans = COLOUR_STRETCH,
+                           breaks = unique(c(1, round(mx / 4), round(mx / 2), mx)), limits = c(1, mx)) +
+      coord_sf(crs = CRS_MAP, xlim = bb[c("xmin", "xmax")], ylim = bb[c("ymin", "ymax")], expand = TRUE) +
+      theme_void() +
+      theme(plot.background = element_rect(fill = BG_COL, colour = NA),
+            panel.background = element_rect(fill = BG_COL, colour = NA),
+            legend.position = if (legend) c(0.04, 0.05) else "none", legend.justification = c(0, 0),
+            legend.title = element_text(colour = "white", size = 11),
+            legend.text = element_text(colour = "white", size = 10),
+            legend.key.height = unit(1.2, "cm"))
+  }
+  pA <- mk(views$andes, TRUE)
+  pM <- mk(views$mexico, FALSE) + labs(title = "  Mexico") +
+    theme(plot.title = element_text(colour = "white", size = 12),
+          plot.background = element_rect(fill = BG_COL, colour = "grey75", linewidth = 0.6))
+  open_png <- function(f, w, h) {
+    if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = DPI)
+    else grDevices::png(f, width = w, height = h, units = "in", res = DPI)
+  }
+  base <- sub("\\.png$", "", out_file)
+  bg <- function() grid::grid.rect(gp = grid::gpar(fill = BG_COL, col = NA))   # navy page, no white margins
+  open_png(paste0(base, "_andes.png"), 8.27, 11.69);  bg(); suppressWarnings(print(pA, newpage = FALSE)); grDevices::dev.off()
+  open_png(paste0(base, "_mexico.png"), 6, 4.2);      bg(); suppressWarnings(print(pM, newpage = FALSE)); grDevices::dev.off()
+  open_png(paste0(base, "_two_panel.png"), 8.27, 11.69)
+  grid::grid.newpage(); bg()
+  suppressWarnings(print(pA, vp = grid::viewport()))
+  suppressWarnings(print(pM, vp = grid::viewport(x = INSET_POS[["x"]], y = INSET_POS[["y"]], width = INSET_POS[["w"]],
+                                                 height = INSET_POS[["h"]], just = c("left", "bottom"))))
+  grDevices::dev.off()
+  cat(sprintf("  saved %s_two_panel.png (+ _andes.png, _mexico.png)\n", basename(base)))
+  # numbers for the caption, per panel
+  cen <- suppressWarnings(sf::st_centroid(sf::st_geometry(pa_m)))
+  do.call(rbind, lapply(names(views), function(k) {
+    bb <- views[[k]]
+    r  <- terra::crop(ras, terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]))
+    m  <- suppressWarnings(terra::global(r, "max", na.rm = TRUE)[1, 1])
+    pk <- terra::xyFromCell(r, which(terra::values(r) == m))
+    ll <- if (nrow(pk)) sf::st_coordinates(sf::st_transform(sf::st_sfc(sf::st_point(pk[1, ]), crs = CRS_MAP), 4326)) else matrix(NA, 1, 2)
+    inb <- lengths(sf::st_intersects(cen, sf::st_as_sfc(bb))) > 0
+    pm  <- if (any(inb)) max(pa_max[inb]) else 0
+    data.frame(version = paste0("five_countries, ", k, " panel"),
+               item = c("peak overlap (species in one cell)", "peak cells (count)", "peak location (lon, lat)",
+                        "highest overlap inside any NCI area in this panel", "NCI area(s) with that highest overlap"),
+               value = c(m, nrow(pk), sprintf("%.3f, %.3f", ll[1, 1], ll[1, 2]), pm,
+                         if (pm > 0) paste(head(pa_names[inb & pa_max == pm], 5), collapse = "; ") else "none"))
+  }))
+}
+
 main <- function() {
   cat("\n===== 1. Species and their AOH rasters =====\n")
   b   <- rd("mammal_v12_backbone.csv"); lk <- rd("mammal_v12_iucn_link.csv"); lg <- rd("mammal_v12_species_area_long.csv")
@@ -208,6 +272,42 @@ main <- function() {
         legend.text = element_text(colour = "white", size = 10), legend.key.height = unit(1.2, "cm"))
     suppressWarnings(ggsave(file.path(OUT_DIR, paste0("map4_rr_aoh_iucn_", v, "_", TAG, ".png")), p, width = 8.27, height = 11.69, dpi = DPI, device = png_dev))
     cat(sprintf("saved map4_rr_aoh_%s_%s.png\n", v, TAG))
+    if (v == "five_countries")
+      numbers[["five_panels"]] <- two_panel(acc, df, mx, ctry_m, pa_m, met$norm_name[match(pa_m$area_code, met$area_code)], pa_max,
+                                            parts, nm, "Range-restricted\nspecies (AOH)",
+                                            file.path(OUT_DIR, paste0("map4_rr_aoh_iucn_", v, "_", TAG, ".png")))
+    # ---- 24 Nov 2026: gap / hotspot numbers measured on THIS habitat map ----
+    # Before, Section 6.4 of Report 03 quoted a separate grid of IUCN range polygons that is not
+    # drawn anywhere. These lines measure the same things on the map the report shows, with the
+    # same rule as the reptile and amphibian maps (hotspot = top 10% of occupied cells), plus the
+    # fixed ">= 4 species" cut used in the text so far.
+    occ_cells <- which(!is.na(terra::values(acc)[, 1]))
+    vals <- terra::values(acc)[occ_cells, 1]
+    nci_r <- terra::rasterize(terra::vect(pa_m), acc, field = 1, touches = TRUE)
+    inn <- occ_cells %in% terra::cells(nci_r)
+    cf <- intersect(c("pais", "norm_name"), names(ctry_m))[1]
+    ctry_v <- terra::vect(ctry_m); ctry_v$cid <- seq_len(nrow(ctry_m))
+    cid <- terra::values(terra::rasterize(ctry_v, acc, field = "cid"))[occ_cells, 1]
+    cname <- as.character(ctry_m[[cf]])[cid]
+    hot_cut <- unname(stats::quantile(vals, 0.90))
+    shr <- function(sel) sprintf("%s of %s (%.1f%%)", format(sum(sel & inn), big.mark = ","), format(sum(sel), big.mark = ","),
+                                 100 * sum(sel & inn) / max(1, sum(sel)))
+    rat <- function(sel) sprintf("%.2f x", (sum(sel & inn) / max(1, sum(sel))) / (sum(inn) / length(inn)))
+    hot <- vals >= hot_cut; four <- vals >= 4
+    by_c <- sapply(sort(unique(stats::na.omit(cname))), function(k) {
+      s <- four & cname %in% k
+      sprintf("%s: %s cells with >= 4 (%.0f%% of all such cells), %.1f%% of them inside NCI", k, format(sum(s), big.mark = ","),
+              100 * sum(s) / max(1, sum(four)), 100 * sum(s & inn) / max(1, sum(s)))
+    })
+    numbers[[paste0(v, "_gap")]] <- data.frame(version = v,
+      item = c("BASELINE: all occupied cells inside NCI units (share)",
+               "hotspot threshold (top 10% of occupied cells): >= this many species",
+               "hotspot cells (top 10%) inside NCI units (share)",
+               "hotspot over-representation, top 10% (hotspot share / baseline share)",
+               "cells with >= 4 species inside NCI units (share)",
+               "over-representation, >= 4 species (share / baseline share)",
+               paste("cells with >= 4 species by country", seq_along(by_c))),
+      value = c(shr(rep(TRUE, length(vals))), hot_cut, shr(hot), rat(hot), shr(four), rat(four), unname(by_c)))
     numbers[[v]] <- data.frame(version = v, item = c("range-restricted species (IUCN range <= 20,000 km2)", "species drawn (AOH raster found)",
         "peak overlap (species in one cell)", "peak cells (count)", "peak location (lon, lat)", "NCI area nearest to the peak",
         "highest overlap inside any NCI area", "NCI areas with overlap 0"),

@@ -39,7 +39,7 @@ library(dplyr)
 library(ggplot2)
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 
 IN_DIR  <- "Data/Lists/List of Amphibians/output_v1/"
@@ -195,7 +195,7 @@ trend_tab <- table(factor(ifelse(is.na(trend_src$population_trend) | trend_src$p
 grp_tab <- table(factor(layer_spp$group, levels = names(GROUP_COLS)))
 
 numbers <- bind_rows(
-  data.frame(item = "basis", value = "IUCN Red List range maps (native, resident, extant)"),
+  data.frame(item = "basis", value = "IUCN Red List range maps (native, extant)"),
   data.frame(item = "species", value = as.character(nrow(layer_spp))),
   data.frame(item = paste0("families (", FAMILY_STYLE, " names)"), value = as.character(length(fam_tab))),
   data.frame(item = paste("family:", names(fam_tab)[1:5]), value = paste(as.integer(fam_tab[1:5]), "spp")),

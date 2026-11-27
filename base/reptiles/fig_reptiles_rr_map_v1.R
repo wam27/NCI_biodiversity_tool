@@ -109,6 +109,70 @@ stack_ranges <- function(species) {
   acc
 }
 
+# ---- 21 Nov 2026: five-country map as ONE page = Andes panel + Mexico inset ----------------
+# The five-country map shows ALL range-restricted species of the five countries (inside NCI
+# units and in the gaps). Mexico is far from the Andes, so it is drawn as an inset with the SAME
+# colour scale. Three files: *_andes.png, *_mexico.png (to arrange yourself in Canva) and
+# *_two_panel.png (Andes page with the Mexico inset). If the inset covers land, change INSET_POS
+# (left, bottom, width, height as fractions of the page) and re-run.
+INSET_POS <- c(x = 0.56, y = 0.70, w = 0.42, h = 0.27)
+two_panel <- function(ras, df, mx, ctry_m, pa_m, pa_names, pa_max, parts, nm, legend_title, out_file) {
+  is_mx <- grepl("mexico", nm)
+  views <- list(andes = sf::st_bbox(parts[!is_mx, ]), mexico = sf::st_bbox(parts[is_mx, ]))
+  mk <- function(bb, legend) {
+    ggplot() +
+      geom_sf(data = ctry_m, fill = BG_COL, colour = "grey60", linewidth = 0.25) +
+      geom_raster(data = df, aes(x, y, fill = n)) +
+      geom_sf(data = ctry_m, fill = NA, colour = "grey60", linewidth = 0.25) +
+      geom_sf(data = pa_m, fill = NA, colour = scales::alpha("white", 0.9), linewidth = PA_LINE * 1.5) +
+      scale_fill_gradientn(colours = RAMP, name = legend_title, trans = COLOUR_STRETCH,
+                           breaks = unique(c(1, round(mx / 4), round(mx / 2), mx)), limits = c(1, mx)) +
+      coord_sf(crs = CRS_MAP, xlim = bb[c("xmin", "xmax")], ylim = bb[c("ymin", "ymax")], expand = TRUE) +
+      theme_void() +
+      theme(plot.background = element_rect(fill = BG_COL, colour = NA),
+            panel.background = element_rect(fill = BG_COL, colour = NA),
+            legend.position = if (legend) c(0.04, 0.05) else "none", legend.justification = c(0, 0),
+            legend.title = element_text(colour = "white", size = 11),
+            legend.text = element_text(colour = "white", size = 10),
+            legend.key.height = unit(1.2, "cm"))
+  }
+  pA <- mk(views$andes, TRUE)
+  pM <- mk(views$mexico, FALSE) + labs(title = "  Mexico") +
+    theme(plot.title = element_text(colour = "white", size = 12),
+          plot.background = element_rect(fill = BG_COL, colour = "grey75", linewidth = 0.6))
+  open_png <- function(f, w, h) {
+    if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png(f, width = w, height = h, units = "in", res = DPI)
+    else grDevices::png(f, width = w, height = h, units = "in", res = DPI)
+  }
+  base <- sub("\\.png$", "", out_file)
+  bg <- function() grid::grid.rect(gp = grid::gpar(fill = BG_COL, col = NA))   # navy page, no white margins
+  open_png(paste0(base, "_andes.png"), 8.27, 11.69);  bg(); suppressWarnings(print(pA, newpage = FALSE)); grDevices::dev.off()
+  open_png(paste0(base, "_mexico.png"), 6, 4.2);      bg(); suppressWarnings(print(pM, newpage = FALSE)); grDevices::dev.off()
+  open_png(paste0(base, "_two_panel.png"), 8.27, 11.69)
+  grid::grid.newpage(); bg()
+  suppressWarnings(print(pA, vp = grid::viewport()))
+  suppressWarnings(print(pM, vp = grid::viewport(x = INSET_POS[["x"]], y = INSET_POS[["y"]], width = INSET_POS[["w"]],
+                                                 height = INSET_POS[["h"]], just = c("left", "bottom"))))
+  grDevices::dev.off()
+  cat(sprintf("  saved %s_two_panel.png (+ _andes.png, _mexico.png)\n", basename(base)))
+  # numbers for the caption, per panel
+  cen <- suppressWarnings(sf::st_centroid(sf::st_geometry(pa_m)))
+  do.call(rbind, lapply(names(views), function(k) {
+    bb <- views[[k]]
+    r  <- terra::crop(ras, terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]]))
+    m  <- suppressWarnings(terra::global(r, "max", na.rm = TRUE)[1, 1])
+    pk <- terra::xyFromCell(r, which(terra::values(r) == m))
+    ll <- if (nrow(pk)) sf::st_coordinates(sf::st_transform(sf::st_sfc(sf::st_point(pk[1, ]), crs = CRS_MAP), 4326)) else matrix(NA, 1, 2)
+    inb <- lengths(sf::st_intersects(cen, sf::st_as_sfc(bb))) > 0
+    pm  <- if (any(inb)) max(pa_max[inb]) else 0
+    data.frame(version = paste0("five_countries, ", k, " panel"),
+               item = c("peak overlap (species in one cell)", "peak cells (count)", "peak location (lon, lat)",
+                        "highest overlap inside any NCI area in this panel", "NCI area(s) with that highest overlap"),
+               value = c(m, nrow(pk), sprintf("%.3f, %.3f", ll[1, 1], ll[1, 2]), pm,
+                         if (pm > 0) paste(head(pa_names[inb & pa_max == pm], 5), collapse = "; ") else "none"))
+  }))
+}
+
 #### 3. MAPS, GEOTIFFS AND NUMBERS ####
 numbers <- list()
 for (v in VERSIONS) {
@@ -171,6 +235,9 @@ for (v in VERSIONS) {
   suppressWarnings(ggsave(file.path(OUT_DIR, sprintf("fig_rr_map_%s.png", v)), p, width = 8.27, height = 11.69,
                           dpi = DPI, device = if (requireNamespace("ragg", quietly = TRUE)) ragg::agg_png else "png"))
   message("  saved fig_rr_map_", v, ".png")
+  if (v == "five_countries")
+    numbers[["five_panels"]] <- two_panel(ras, df, mx, ctry_m, pa_m, pa_stat$norm_name, pa_stat$max_overlap,
+                                          parts, nm, "Range-restricted\nspecies", file.path(OUT_DIR, "fig_rr_map_five_countries.png"))
 }
 nums <- do.call(rbind, numbers)
 write.csv(nums, file.path(OUT_DIR, "rr_map_numbers.csv"), row.names = FALSE, fileEncoding = "UTF-8")

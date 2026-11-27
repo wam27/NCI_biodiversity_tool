@@ -52,7 +52,7 @@ library(dplyr)
 library(data.table)
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 IN_DIR  <- "Data/Lists/List of Amphibians/output_v1/"
 OCC_DIR <- "Data/Occurrences/AMPHIBIANS_GBIF/output/"
@@ -120,7 +120,7 @@ title_es <- function(x) vapply(strsplit(tolower(x), " "), function(w)
 nm_tab <- mets |> filter(layer == LAYER) |> distinct(area_code, norm_name) |>
   mutate(name = title_es(norm_name), name = gsub("^Acus Provincial [Dd]e ", "ACUS Provincial de ", name),
          name = gsub("^Acus ", "ACUS ", name), name = gsub("^Acmus ", "ACMUS ", name))
-area_info <- mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege, any_of(c("wege_threatened", "wege_share_dd_pct", "wege_top_species"))) |>
+area_info <- mets |> filter(layer == LAYER) |> select(area_code, area_sqkm, wege, any_of(c("wege_threatened", "wege_share_dd_pct", "wege_top_species", "wege_top1_pct", "wege_without_top1"))) |>
   left_join(nm_tab, by = "area_code") |>
   left_join(pres |> filter(layer == LAYER) |> distinct(area_code, area_country), by = "area_code") |>
   mutate(country = ISO_NAME[area_country])
@@ -135,8 +135,8 @@ pa_o   <- unique(rec$sci_name)
 is_assessed <- function(cat) !is.na(cat) & cat != "NE"
 
 #### 2. §2 — DIVERSITY ACROSS LAYERS ####
-lay_lab <- c(pa = "NCI Protected Areas", programs = "NCI Programs", potenciales = "Projected 2030",
-             country = "Five-country total", wdpa = "WDPA network", kba = "Key Biodiversity Areas")
+lay_lab <- c(pa = "NCI conservation units", programs = "NCI Programs", potenciales = "Projected 2030",
+             country = "Five-country total", wdpa = "Official protected areas", kba = "Key Biodiversity Areas")   # 22 Nov: names as in Reports 03-04
 units <- mets |> count(layer, name = "units")
 t01 <- tab01 |> filter(basis == BASIS) |>
   select(layer, species_ranges = species, threatened, endemic, range_restricted, data_deficient) |>
@@ -150,7 +150,10 @@ save_t(t01, "T01_layers")
 
 fam_r <- sort(table(pa_r$family), decreasing = TRUE)
 num("2", "species predicted (IUCN maps) in NCI areas", nrow(pa_r))
-num("2", "species confirmed by records in NCI areas", length(pa_o))
+num("2", "species recorded in NCI areas (any record)", length(pa_o))
+num("2", "CONFIRMED (D2) = predicted for >= 1 unit AND recorded in >= 1 unit", sprintf("%d of %d predicted (%s%%)",
+    sum(pa_r$sci_name %in% pa_o), nrow(pa_r), pct(sum(pa_r$sci_name %in% pa_o), nrow(pa_r))))
+num("2", "recorded but never predicted for any NCI unit", sum(!pa_o %in% pa_r$sci_name))
 num("2", "families predicted", length(fam_r))
 fam_o <- coalesce(bb$family[match(pa_o, bb$sci_name)], rec$family[match(pa_o, rec$sci_name)])
 num("2", "families confirmed", n_distinct(fam_o, na.rm = TRUE))
@@ -277,15 +280,23 @@ num("4", "threatened predicted / confirmed", sprintf("%d / %d (%s%%)", length(th
 num("4", "share of assessed predicted species that are threatened", sprintf("%s%%", pct(length(thr_r), sum(is_assessed(pa_r$category)))))
 num("4", "NE on the occurrence side = confirmed species with no IUCN map", sum(!pa_o %in% spp$sci_name))
 
-o_rich <- rec |> group_by(area_code) |> summarise(confirmed = n_distinct(sci_name), .groups = "drop")
+o_rich <- rec |> group_by(area_code) |> summarise(species_recorded = n_distinct(sci_name), .groups = "drop")
+# 22 Nov: WEGE robustness = rank of each unit when its single top species is removed
+if ("wege_without_top1" %in% names(area_info)) area_info <- area_info |>
+  mutate(rank_wege = rank(-wege, ties.method = "min"), rank_without_top1 = rank(-wege_without_top1, ties.method = "min"))
 r_rich <- pres_r |> left_join(spp |> select(sci_name, category), by = "sci_name") |> group_by(area_code) |>
   summarise(species = n_distinct(sci_name), threatened = n_distinct(sci_name[category %in% THREATENED]), .groups = "drop")
 t07 <- area_info |> filter(!is.na(wege)) |> left_join(r_rich, by = "area_code") |> left_join(o_rich, by = "area_code") |>
-  mutate(confirmed = coalesce(confirmed, 0L)) |> arrange(desc(wege)) |> slice_head(n = 10) |>
-  transmute(nci_area = name, country, area_km2 = round(area_sqkm), species, confirmed, threatened, wege = signif(wege, 3),
+  mutate(species_recorded = coalesce(species_recorded, 0L)) |> arrange(desc(wege)) |> slice_head(n = 10) |>
+  transmute(nci_area = name, country, area_km2 = round(area_sqkm), species, species_recorded, threatened, wege = signif(wege, 3),
+            wege_top1_pct = if ("wege_top1_pct" %in% names(area_info)) wege_top1_pct else NA_real_,
+            rank_without_top1 = if ("rank_without_top1" %in% names(area_info)) rank_without_top1 else NA_real_,
             wege_threatened_only = if ("wege_threatened" %in% names(area_info)) signif(wege_threatened, 3) else NA_real_,
             drivers = if ("wege_top_species" %in% names(area_info)) wege_top_species else NA_character_)
 save_t(t07, "T07_wege_top10")
+if (all(!is.na(t07$rank_without_top1)))
+  num("4.1", "WEGE robustness: rank of each top-10 unit without its single top species",
+      paste(sprintf("%s %s", t07$nci_area, t07$rank_without_top1), collapse = "; "))
 
 fam_t <- pa_r |> filter(is_assessed(category)) |> group_by(family) |>
   summarise(present = n(), threatened = sum(category %in% THREATENED), CR = sum(category == "CR"), EN = sum(category == "EN"),

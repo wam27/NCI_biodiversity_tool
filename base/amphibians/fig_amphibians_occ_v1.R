@@ -40,7 +40,7 @@ library(ggplot2)
 library(data.table)
 
 #### 0. SETTINGS ####
-if (!exists("PROJECT_DIR")) PROJECT_DIR <- "Z:/NCI_2026/"
+if (!exists("PROJECT_DIR") || !file.exists(file.path(PROJECT_DIR, "Data/RDS/pa_sf.rds"))) PROJECT_DIR <- "Z:/NCI_2026/"   # ignore a PROJECT_DIR left over from another script
 setwd(PROJECT_DIR)
 
 IN_DIR  <- "Data/Lists/List of Amphibians/output_v1/"          # range master outputs
@@ -272,7 +272,7 @@ numbers <- bind_rows(
                                                                pct_lab(as.numeric(seen_tab) / sum(seen_tab))))
 )
 write.csv(numbers, file.path(OUT_DIR, "infographic_numbers_occ.csv"), row.names = FALSE, fileEncoding = "UTF-8")
-message("Numbers for the page (O = confirmed records, R = range maps):"); print(numbers, row.names = FALSE)
+message("Numbers for the page (O = recorded, GBIF records; R = range maps):"); print(numbers, row.names = FALSE)
 if (n_no_range > 0)
   message(sprintf("Note: %d confirmed species have no IUCN range map, so no IUCN category is linked (shown as 'Not Evaluated').", n_no_range))
 
@@ -491,5 +491,5 @@ save_png(p12, "fig12_threatened_last_seen.png", 5.4, 3.4)
 message("\nArea labels used (add a SHORT_NAME_FIX line in section 0 for any you want changed):")
 print(sort(unique(c(as.character(top$label), as.character(topt$label)))))
 message("\nDone. Figures in ", OUT_DIR,
-        "\nLabel the page: 'Confirmed = GBIF records (GBIF.org, doi:10.15468/dl.bf2456); ",
+        "\nLabel the page: 'Recorded = GBIF records (GBIF.org, doi:10.15468/dl.bf2456); ",
         "predicted = IUCN Red List range maps'.")
