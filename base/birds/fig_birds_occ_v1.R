@@ -1,13 +1,14 @@
 #..............................................................................
 #         NCI BIODIVERSITY - BIRD INFOGRAPHIC FIGURES (OCCURRENCES, eBird)
-#                          fig_birds_occ_v1.R   (v1.0, 11 Nov 2026)
+#                          fig_birds_occ_v1.R   (v1.1, 27 Nov 2026)
 #..............................................................................
 #
 # WHAT THIS DOES
 #   The "Confirmed Bird Diversity - based on eBird records" page: the same panels as
 #   fig_birds_ranges_v1.R, built from the eBird records inside NCI areas, plus panels that
 #   only records can tell. It uses the SAME file as the dashboard
-#   (occ_mcepb_3445_AOI_v2.parquet). Every panel is a TRANSPARENT PNG for Canva.
+#   (occ_mcepb_3445_AOI_v5.parquet: eBird records written with BirdLife/HBW names).
+#   Every panel is a TRANSPARENT PNG for Canva.
 #
 #     fig01_top20_recorded_bars.png          areas with most CONFIRMED species
 #     fig02a_recorded_richness_map_NAndes.png  confirmed species per area; areas with no eBird
@@ -27,16 +28,16 @@
 #     infographic_numbers_occ.csv            EVERY number for the text boxes, with the
 #                                            range (R) value next to it
 #
-# ABOUT THE TWO NAME LISTS: eBird and BirdLife use different scientific names for some birds.
-#   Counts of confirmed species use eBird names (as the dashboard does). To compare predicted
-#   and confirmed species the eBird names are translated to BirdLife names with the
-#   crosswalk file occ_mcepb_3445_Master_v2.csv; if that file is missing the two comparison
-#   panels (fig10, fig11) are skipped.
+# ABOUT NAMES: since v1.1 both pages use ONE name list, BirdLife/HBW, exactly as the dashboard does.
+#   The eBird records were translated to BirdLife names when bird_occ_birdlife_2611.R built the
+#   _v5 file, so 'predicted' and 'confirmed' species are compared name for name (no crosswalk file
+#   is needed any more). A country-endemic species is one whose BirdLife country list holds a
+#   single one of the five countries; the count under the eBird list is shown beside it.
 #
 # NOT INCLUDED: number of eBird records per area. The area file holds species lists, not
 #   record counts (the 17 GB eBird files are not read here). Ask if you want a records panel.
 #
-# RUN: after bird_layers_refresh_2611.R. About 1-2 minutes.
+# RUN: after bird_layers_refresh_2611.R AND bird_occ_birdlife_2611.R. About 1-2 minutes.
 # PACKAGES: sf, dplyr, ggplot2, data.table, arrow, viridisLite, ggforce, ragg
 #..............................................................................
 
@@ -47,14 +48,18 @@ source("Scripts/Git/NCI_biodiversity_tool/base/birds/fig_birds_common.R")
 
 #### 1. LOAD ####
 rng  <- read_pq(RANGE_PQ);   spp  <- read_pq(SPP_PQ)
-occ  <- read_pq(OCC_PQ);     ospp <- read_pq(OCC_SPP_PQ)
+occ  <- read_pq(OCC_PQ)
+if (!file.exists(OCC_SPP_CSV)) stop("Missing ", OCC_SPP_CSV, " (run make_dashboard_bird_species_v5_2611.R).")
+ospp <- utils::read.csv(OCC_SPP_CSV, stringsAsFactors = FALSE, fileEncoding = "UTF-8")   # BirdLife names; family in capitals
 AR <- rng[rng$layer == LAYER, ]                           # ranges, per area (the R numbers)
 AO <- occ[occ$layer == LAYER, ]                           # eBird, per area (the O numbers)
 for (cl in c("richness", "n_threatened", "n_endemic")) { AR[[cl]] <- as.integer(AR[[cl]]); AO[[cl]] <- as.integer(AO[[cl]]) }
 if (!nrow(AO)) stop("No rows for layer '", LAYER, "' in ", OCC_PQ)
 pres_r <- explode(AR)                                     # predicted: area x species (BirdLife names)
-pres_o <- explode(AO)                                     # confirmed: area x species (eBird names)
+pres_o <- explode(AO)                                     # confirmed: area x species (BirdLife names, same as pres_r)
 
+if (length(miss <- setdiff(pres_o$sci_name, ospp$sci_name)))     # only 3 seabirds of the KBA/WDPA layers (the app adds them itself)
+  warning("Species in the records file but not in ", OCC_SPP_CSV, " (left out of the species panels): ", paste(head(miss, 10), collapse = ", "))
 layer_o <- ospp[ospp$sci_name %in% pres_o$sci_name, ]     # confirmed species with their attributes
 layer_o$fam <- fam_title(layer_o$family)
 layer_r <- spp[spp$sci_name %in% pres_r$sci_name, ]
@@ -65,13 +70,8 @@ AO$label <- unname(lab_map[AO$area_code])
 per_area <- AO |> arrange(desc(richness))
 n_with <- nrow(AO)
 
-# eBird name -> BirdLife name (for the predicted-vs-confirmed comparison)
-have_xw <- file.exists(XWALK_CSV)
-if (have_xw) {
-  xw <- data.table::fread(XWALK_CSV, select = c("scientific_name", "sci_name"), encoding = "Latin-1", showProgress = FALSE)
-  xw <- xw[!duplicated(scientific_name)]
-  pres_o$bl_name <- ifelse(pres_o$sci_name %in% xw$scientific_name, xw$sci_name[match(pres_o$sci_name, xw$scientific_name)], pres_o$sci_name)
-} else message("Crosswalk file not found (", XWALK_CSV, "): comparison panels fig10 and fig11 will be skipped.")
+# predicted and confirmed species now share one name list (BirdLife), so they can be compared directly
+do_compare <- TRUE
 
 #### 2. NUMBERS FOR THE CANVA TEXT BOXES (O = eBird, R = ranges) ####
 fam_tab   <- sort(table(layer_o$fam), decreasing = TRUE)
@@ -84,12 +84,12 @@ mig_tab   <- migration_table(layer_o$migration)
 richest   <- per_area[1, ]
 n_thr <- function(tab, sp) sum(tab$category[match(sp, tab$sci_name)] %in% THR)
 
-if (have_xw) {
-  P <- unique(pres_r$sci_name); C <- unique(pres_o$bl_name); both <- intersect(P, C)
+if (do_compare) {
+  P <- unique(pres_r$sci_name); C <- unique(pres_o$sci_name); both <- intersect(P, C)
   # per area: share of predicted species that eBird has confirmed there
   rk <- pres_r |> distinct(area_code, sci_name)
-  ok <- pres_o |> distinct(area_code, bl_name)
-  conf <- rk |> mutate(hit = paste(area_code, sci_name) %in% paste(ok$area_code, ok$bl_name)) |>
+  ok <- pres_o |> distinct(area_code, sci_name)
+  conf <- rk |> mutate(hit = paste(area_code, sci_name) %in% paste(ok$area_code, ok$sci_name)) |>
     group_by(area_code) |> summarise(n_pred = n(), n_conf = sum(hit), .groups = "drop") |>
     mutate(share = n_conf / n_pred)
 }
@@ -102,10 +102,11 @@ numbers <- bind_rows(
   row(paste("family:", names(fam_tab)[1:5]), paste(as.integer(fam_tab[1:5]), "spp")),
   row(paste("species in", per_country$pais), per_country$O, per_country$R),
   row("threatened species (CR+EN+VU)", n_thr(ospp, layer_o$sci_name), n_thr(spp, layer_r$sci_name)),
-  row("country-endemic species", sum(layer_o$endemic %in% TRUE), sum(layer_r$endemic %in% TRUE)),
+  row("country-endemic species (BirdLife country lists)", sum(layer_o$endemic %in% TRUE), sum(layer_r$endemic %in% TRUE)),
+  row("country-endemic species (eBird list, for reference)", sum(layer_o$is_endemic_ebird %in% TRUE)),
   row("area with most confirmed species", sprintf("%s (%d)", richest$label, richest$richness)),
   row("median confirmed species per area", median(AO$richness)),
-  if (have_xw) bind_rows(
+  if (do_compare) bind_rows(
     row("predicted AND confirmed (both sources)", length(both)),
     row("predicted, not yet confirmed (survey gap)", length(P) - length(both)),
     row("confirmed, not predicted by range maps", length(C) - length(both)),
@@ -153,7 +154,7 @@ family_plot(fam_tab, "fig08_top_families_O.png")
 migration_plot(mig_tab, "fig09_migratory_status_O.png")
 
 #### 9. NEW - PREDICTED vs CONFIRMED (whole NCI network) and CONFIRMATION STATUS PER AREA ####
-if (have_xw) {
+if (do_compare) {
   vb <- data.frame(part = c("Predicted, not yet\nconfirmed", "Predicted and\nconfirmed", "Confirmed, not\non range maps"),
                    n = c(length(P) - length(both), length(both), length(C) - length(both)),
                    col = c("#d9d9d9", "#d9541e", "#8b1a0e")) |> mutate(x = row_number())
@@ -185,4 +186,4 @@ if (have_xw) {
 
 message("\nArea labels used on the bars:")
 print(sort(unique(c(per_area$label[seq_len(min(TOP_N_RICH, nrow(per_area)))], topt$label))))
-message("\nDone. Figures in ", OUT_DIR, "\nLabel the page: 'Confirmed = eBird records (cleaned); species names as in eBird'.")
+message("\nDone. Figures in ", OUT_DIR, "\nLabel the page: 'Confirmed = eBird records (cleaned); species names as in BirdLife/HBW'.")

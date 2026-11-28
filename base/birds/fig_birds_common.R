@@ -1,6 +1,6 @@
 #..............................................................................
 #        NCI BIODIVERSITY - BIRD INFOGRAPHIC FIGURES: SHARED SETTINGS AND HELPERS
-#                              fig_birds_common.R   (v1.0, 11 Nov 2026)
+#                              fig_birds_common.R   (v1.1, 27 Nov 2026)
 #..............................................................................
 #
 # WHAT THIS IS
@@ -16,9 +16,15 @@
 #
 # DATA READ (all small; nothing from the 17 GB eBird files)
 #   Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v3.parquet   (ranges, per area)
-#   Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI_v2.parquet                    (eBird, per area)
-#   Data/Lists/List of Birds/spp_slim.parquet, Data/Occurrences/eBird/eBird_AOI/occ_spp_slim.parquet
+#   Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI_v5.parquet                    (eBird records, per area, in BirdLife names)
+#   Data/Lists/List of Birds/spp_slim.parquet                                         (species table, ranges)
+#   Data/Lists/dashboard_bird_species_v5.csv                                          (species table, records; BirdLife names)
+#   Data/Lists/dashboard_area_names_v5.csv                                            (official area names)
 #   Data/RDS/pa_sf.rds, countries_sf.rds
+#
+# v1.1 (27 Nov 2026): the records page now reads the SAME BirdLife-named files as the dashboard
+#   (round 18/19). Run bird_occ_birdlife_2611.R after bird_layers_refresh_2611.R, then these figures.
+#   Area labels come from the master's area names (accents kept; no more 'Yasgolca-santa Lucia').
 #
 # PACKAGES: sf, dplyr, ggplot2, data.table, arrow, viridisLite, ggforce, ragg
 #..............................................................................
@@ -29,10 +35,10 @@ setwd(PROJECT_DIR)
 
 #### 0. SETTINGS (shared) ####
 RANGE_PQ   <- "Data/Ranges/BIRDS_HBW_Birdlife/output_ranges/master_bird_ranges_3473_v3.parquet"
-OCC_PQ     <- "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI_v2.parquet"
+OCC_PQ     <- "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_AOI_v5.parquet"   # eBird records, BirdLife names
 SPP_PQ     <- "Data/Lists/List of Birds/spp_slim.parquet"
-OCC_SPP_PQ <- "Data/Occurrences/eBird/eBird_AOI/occ_spp_slim.parquet"
-XWALK_CSV  <- "Data/Occurrences/eBird/eBird_AOI/occ_mcepb_3445_Master_v2.csv"   # eBird name -> BirdLife name
+OCC_SPP_CSV    <- "Data/Lists/dashboard_bird_species_v5.csv"      # one row per bird species (BirdLife names)
+AREA_NAMES_CSV <- "Data/Lists/dashboard_area_names_v5.csv"        # official area names (master v5)
 RDS_DIR    <- "Data/RDS/"
 
 LAYER         <- "pa"      # NCI conservation areas
@@ -92,11 +98,19 @@ n_areas <- length(unique(pa_sf$area_code))
 
 #### 2. SHORT AREA NAMES (same rules as the amphibian / reptile / mammal pages) ####
 SMALL <- c("de", "del", "la", "las", "los", "el", "y", "e")
-title_es <- function(x) vapply(strsplit(tolower(x), " "), function(w)
-  paste(ifelse(seq_along(w) > 1 & w %in% SMALL, w, paste0(toupper(substr(w, 1, 1)), substring(w, 2))),
-        collapse = " "), "")
-short_name <- function(x) { x <- title_es(x); x <- gsub("^Acus Provincial [Dd]e ", "Acus ", x); gsub("^Comunal ", "", x) }
+title_es <- function(x) vapply(x, function(s) {
+  if (is.na(s)) return(NA_character_)
+  if (grepl("[[:lower:]]", s)) return(s)            # already mixed case (as in the master): keep as written
+  w <- strsplit(tolower(s), " ")[[1]]
+  w <- ifelse(seq_along(w) > 1 & w %in% SMALL, w, paste0(toupper(substr(w, 1, 1)), substring(w, 2)))
+  w <- gsub("-([[:alpha:]])", "-\\U\\1", w, perl = TRUE)      # Alto Nanay-Pintuyacu, not Nanay-pintuyacu
+  paste(w, collapse = " ")
+}, "", USE.NAMES = FALSE)
+short_name <- function(x) { x <- title_es(x); x <- gsub("^(acus) provincial de ", "\\1 ", x, ignore.case = TRUE); gsub("^Comunal ", "", x, ignore.case = TRUE) }
 SHORT_NAME_FIX <- c(
+  "Ca\u00f1ones de los r\u00edos Melcocho y Santo Domingo" = "R\u00edos Melcocho y Santo Domingo",   # master spelling (v5)
+  "Cuchillas de el Tigre, el Cal\u00f3n y la Osa" = "El Tigre, El Cal\u00f3n y La Osa",
+  "P\u00e1ramo de Vida Maitam\u00e1 - Sons\u00f3n"   = "P\u00e1ramo de Vida Maitam\u00e1",
   "Canones de los Rios Melcocho y Santo Domingo" = "R\u00edos Melcocho y Santo Domingo",
   "Cuchillas de el Tigre, el Calon y la Osa"     = "El Tigre, El Cal\u00f3n y La Osa",
   "Paramo de Vida Maitama - Sonson"              = "P\u00e1ramo de Vida Maitam\u00e1",
@@ -114,9 +128,16 @@ SHORT_NAME_FIX <- c(
   "Acmus Fuentes de Agua Para Pastaza"           = "Acmus Fuentes de Agua para Pastaza")
 # label for every area code. Names that two areas share (two "Cazaderos", two "Pisaca") get the area code
 # added, because bar charts need unique labels. Works from ALL areas, so every page labels them alike.
+AREA_NAMES <- if (file.exists(AREA_NAMES_CSV)) utils::read.csv(AREA_NAMES_CSV, stringsAsFactors = FALSE, fileEncoding = "UTF-8") else {
+  message("Area names file not found (", AREA_NAMES_CSV, "): labels use the names in the occurrence file."); NULL }
 make_labels <- function(area_names) {            # data frame with area_code + norm_name
   an <- unique(area_names[, c("area_code", "norm_name")])
-  lab <- short_name(an$norm_name)
+  nm  <- an$norm_name
+  if (!is.null(AREA_NAMES)) {                      # official name from the master where there is one
+    m  <- AREA_NAMES$area_name[match(an$area_code, AREA_NAMES$area_code)]
+    nm <- ifelse(is.na(m) | m == "", nm, m)
+  }
+  lab <- short_name(nm)
   lab <- unname(ifelse(lab %in% names(SHORT_NAME_FIX), SHORT_NAME_FIX[lab], lab))
   dup <- unique(lab[duplicated(lab)])
   if (length(dup)) message("Areas sharing a name (code added to the label): ", paste(dup, collapse = ", "))

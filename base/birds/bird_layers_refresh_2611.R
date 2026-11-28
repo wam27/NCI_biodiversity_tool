@@ -149,3 +149,4 @@ if (SELF_TEST) {
   for (l in LAYERS) cat(sprintf("  %-11s areas %5d | richness range %d - %d\n", l, sum(rng_metrics$layer == l), min(rng_metrics$richness[rng_metrics$layer == l]), max(rng_metrics$richness[rng_metrics$layer == l])))
 }
 cat(sprintf("\nDONE in %.0f min. Log: %s\n", el(), log_file))
+cat("\nNEXT (eBird records in BirdLife names, as the dashboard shows them):\n  1. source(\"bird_occ_birdlife_2611.R\")   (after setwd(\"Z:/NCI_2026\"))  -> writes occ_mcepb_3445_AOI_v5.parquet\n  2. restart the app; then run fig_birds_ranges_v1.R and fig_birds_occ_v1.R.\n")
