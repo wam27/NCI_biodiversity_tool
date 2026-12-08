@@ -5,7 +5,7 @@
 #
 # WHAT THIS DOES
 #   The "Confirmed Bird Diversity - based on eBird records" page: the same panels as
-#   fig_birds_ranges_v1.R, built from the eBird records inside NCI areas, plus panels that
+#   fig_birds_ranges_v1.R, built from the eBird records inside NCI conservation units, plus panels that
 #   only records can tell. It uses the SAME file as the dashboard
 #   (occ_mcepb_3445_AOI_v5.parquet: eBird records written with BirdLife/HBW names).
 #   Every panel is a TRANSPARENT PNG for Canva.
@@ -23,7 +23,7 @@
 #     fig09_migratory_status_O.png           resident / migrant species recorded
 #   NEW for the occurrence page:
 #     fig10_ranges_vs_records.png            predicted only / both / confirmed only
-#     fig11_confirmation_status.png          NCI areas by the share of their predicted species
+#     fig11_confirmation_status.png          NCI conservation units by the share of their predicted species
 #                                            that eBird has already confirmed
 #     infographic_numbers_occ.csv            EVERY number for the text boxes, with the
 #                                            range (R) value next to it
@@ -96,7 +96,7 @@ if (do_compare) {
 
 row <- function(item, O, R = NA) data.frame(item = item, ebird_O = as.character(O), ranges_R = ifelse(is.na(R), "", as.character(R)))
 numbers <- bind_rows(
-  row("NCI areas with at least one eBird species", sprintf("%d of %d (%s)", n_with, nrow(AR), pct_lab(n_with / nrow(AR)))),
+  row("NCI conservation units with at least one eBird species", sprintf("%d of %d (%s)", n_with, nrow(AR), pct_lab(n_with / nrow(AR)))),
   row("species", nrow(layer_o), nrow(layer_r)),
   row("families", length(fam_tab), length(unique(fam_title(layer_r$family)))),
   row(paste("family:", names(fam_tab)[1:5]), paste(as.integer(fam_tab[1:5]), "spp")),
@@ -166,7 +166,7 @@ if (do_compare) {
     theme(plot.margin = margin(10, 5, 30, 5))
   save_png(p10, "fig10_ranges_vs_records.png", 4.8, 3.4)
 
-  # every NCI area of the layer: share of its predicted species that eBird has confirmed there
+  # every NCI conservation unit of the layer: share of its predicted species that eBird has confirmed there
   all_codes <- data.frame(area_code = unique(AR$area_code)) |> left_join(conf, by = "area_code")
   lv <- c("No eBird\nspecies", "Under 25%", "25-49%", "50-74%", "75% or more")
   cls <- ifelse(!all_codes$area_code %in% AO$area_code, lv[1],
@@ -177,7 +177,7 @@ if (do_compare) {
     geom_col(width = 0.75) +
     geom_text(aes(label = n), vjust = -0.4, family = FONT, size = 3.8, colour = "grey20") +
     geom_text(aes(y = -max(n) * 0.07, label = bin), family = FONT, size = 3.1, colour = "grey35", lineheight = 0.9) +
-    annotate("text", x = 3, y = -max(cs$n) * 0.2, label = "predicted species confirmed by eBird, per NCI area",
+    annotate("text", x = 3, y = -max(cs$n) * 0.2, label = "predicted species confirmed by eBird, per NCI conservation unit",
              family = FONT, size = 3, colour = "grey45") +
     scale_fill_manual(values = c("#cfcfcf", "#f2c9a5", "#e8a43a", "#d9541e", "#8b1a0e"), guide = "none") +
     coord_cartesian(ylim = c(0, max(cs$n) * 1.12), clip = "off") + theme_clean + theme(plot.margin = margin(10, 5, 28, 5))

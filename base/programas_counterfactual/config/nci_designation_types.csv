@@ -1,0 +1,38 @@
+﻿Categoria,designation_type,confidence,note,status
+Área de Conservación y Uso Sostenible,multiple_use_landscape,high,Ecuador ACUS/ACMUS: sustainable-use land planning,confirmed
+Área Ecológica de Desarrollo Sostenible,multiple_use_landscape,high,Pastaza provincial area,confirmed
+Sistema Provincial de Áreas de Conservación y Uso Sostenible,multiple_use_landscape,high,,confirmed
+Distrito Regional de Manejo Integrado,multiple_use_landscape,high,Colombia DRMI: explicitly multiple use,confirmed
+Área Natural de Manejo Integrado,multiple_use_landscape,high,Bolivia ANMI,confirmed
+Área Natural de Manejo Integrado Municipal,multiple_use_landscape,high,Bolivia ANMI,confirmed
+Área Natural de Manejo Integrado y Comunitario,multiple_use_landscape,check,Could be community territory,confirmed
+Área de Conservación Regional,protected_area,check,Peru ACR: formal protected areas that allow resource use; could be multiple-use,confirmed
+Reserva Municipal,protected_area,high,,confirmed
+Área de Conservacion Ambiental,protected_area,check,Peru municipal; not in national registry,confirmed
+Área Protegida Autónoma Descentralizada,protected_area,high,"Ecuador SNAP, local-government subsystem",confirmed
+Área Ecológica de Conservación,protected_area,check,Same family as the municipal version below,confirmed
+Área Ecológica de Conservación Municipal,protected_area,high,Registered in Ecuador SNAP,confirmed
+Área de Conservación Municipal,protected_area,high,,confirmed
+Parque Natural Regional,protected_area,high,,confirmed
+Parque Nacional,protected_area,high,,confirmed
+Reserva Forestal Protectora,protected_area,high,,confirmed
+Reserva Forestal Protectora Regional,protected_area,high,,confirmed
+Refugio de Vida Silvestre,protected_area,high,,confirmed
+Reserva Biológica,protected_area,high,,confirmed
+Reserva Nacional,protected_area,high,,confirmed
+Reserva Natural,protected_area,high,,confirmed
+Santuario de Flora,protected_area,high,,confirmed
+Reserva Estatal,protected_area,high,Mexico state reserve,confirmed
+Reserva Histórica y de Vida Silvestre,protected_area,high,"Bolivia, Héroes del Chaco",confirmed
+Área de Protección Hídrica,water_protection,high,Ecuador APH,confirmed
+Área de Conservación Hídrica Municipal,water_protection,high,"Bolivia, Entre Ríos",confirmed
+Reserva de Agua y Bosques Montanos,protected_area,check,Water and montane forest: could be protected area,confirmed
+Reserva Privada,private_reserve,high,,confirmed
+Área de Conservación Privada,private_reserve,high,Peru ACP,confirmed
+Reserva Natural de la Sociedad Civil,private_reserve,high,Colombia RNSC,confirmed
+Área Protegida Privada,private_reserve,high,Ecuador SNAP private,confirmed
+Área Destinada Voluntariamente a la Conservación,private_reserve,high,Mexico ADVC,confirmed
+Área Protegida Comunitaria,indigenous_community_territory,high,Ecuador SNAP community,confirmed
+Territorio de Vida y Uso Ancestral,indigenous_community_territory,check,"Tarimiat Pujutai Nunka: indigenous territory, designated by provincial authority",confirmed
+Territorios y Áreas Conservados por Pueblos Indígenas y Comunidades Locales,indigenous_community_territory,high,Tsapuni (TICCA),confirmed
+Área de Conservación e Importancia Ecológica,indigenous_community_territory,check,Ñembi Guasu: Guaraní-managed; could be protected area,confirmed

@@ -7,7 +7,7 @@
 #   The "Potential Bird Diversity - based on BirdLife ranges" page, in the same style as the
 #   reptile and amphibian pages. Every panel is its own TRANSPARENT PNG for Canva.
 #   It uses the SAME file as the dashboard (master_bird_ranges_3473_v3.parquet), so the
-#   numbers match the app. Species are the birds whose BirdLife range overlaps an NCI area
+#   numbers match the app. Species are the birds whose BirdLife range overlaps an NCI conservation unit
 #   (origin native, presence extant, seasonal 1-3, as in Report No. 2).
 #
 #     fig01_top20_richness_bars.png        areas with most species
@@ -37,7 +37,7 @@ source("Scripts/Git/NCI_biodiversity_tool/base/birds/fig_birds_common.R")
 #### 1. LOAD ####
 rng <- read_pq(RANGE_PQ)
 spp <- read_pq(SPP_PQ)
-A   <- rng[rng$layer == LAYER, ]                          # one row per NCI area (the dashboard's numbers)
+A   <- rng[rng$layer == LAYER, ]                          # one row per NCI conservation unit (the dashboard's numbers)
 for (cl in c("richness", "n_threatened", "n_endemic")) A[[cl]] <- as.integer(A[[cl]])
 if (!nrow(A)) stop("No rows for layer '", LAYER, "' in ", RANGE_PQ)
 pres <- explode(A)                                        # area x species
@@ -61,7 +61,7 @@ richest   <- per_area[1, ]
 
 numbers <- bind_rows(
   data.frame(item = "source", value = "BirdLife ranges (native, extant, seasonal 1-3)"),
-  data.frame(item = "NCI areas", value = as.character(nrow(A))),
+  data.frame(item = "NCI conservation units", value = as.character(nrow(A))),
   data.frame(item = "species", value = as.character(nrow(layer_spp))),
   data.frame(item = "families", value = as.character(length(fam_tab))),
   data.frame(item = paste("family:", names(fam_tab)[1:5]), value = paste(as.integer(fam_tab[1:5]), "spp")),

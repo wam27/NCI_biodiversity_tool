@@ -1,0 +1,55 @@
+﻿code,applies_to,class_name,group,confidence,status,note
+1,all,Forest (level 1),natural,high,confirmed,
+3,all,Forest formation,natural,high,confirmed,
+4,all,Open / dry forest (savanna formation),natural,high,confirmed,Main dry-forest class in Ecuador and Peru
+5,all,Mangrove,natural,high,confirmed,
+6,all,Flooded forest,natural,high,confirmed,
+49,all,Wooded sandbank vegetation,natural,high,confirmed,
+10,all,Non-forest natural formation (level 1),natural,high,confirmed,
+11,all,Flooded grassland / wetland,natural,high,confirmed,
+12,all,Grassland / shrubland,natural,high,confirmed,
+13,all,Other non-forest natural formation,natural,high,confirmed,
+29,all,Rocky outcrop,natural,high,confirmed,
+32,all,Hypersaline tidal flat,natural,high,confirmed,
+50,all,Herbaceous sandbank vegetation,natural,high,confirmed,
+61,all,Salt flat,natural,high,confirmed,
+66,all,Scrubland,natural,high,confirmed,Important in P10 (Mexico) and P9 (Chaco)
+68,all,Other non-vegetated natural area,natural,high,confirmed,
+81,all,Andean grassland and shrubland,natural,high,confirmed,Paramo / puna
+82,all,Flooded Andean grassland and shrubland,natural,high,confirmed,
+34,all,Glacier,natural,high,confirmed,
+23,all,"Beach, dune and sandbank",other,check,confirmed,Shifts with river levels; counted as neither so rivers do not create false change
+22,all,Non-vegetated area (level 1),other,check,confirmed,Parent class: could be natural or urban; counted as neither
+9,all,Forest plantation,human_use,high,confirmed,
+14,all,Farming (level 1),human_use,high,confirmed,
+15,all,Pasture,human_use,high,confirmed,
+18,all,Agriculture,human_use,high,confirmed,
+19,all,Temporary crop,human_use,high,confirmed,
+20,all,Sugar cane,human_use,high,confirmed,
+21,all,Mosaic of uses,human_use,check,confirmed,Mixed farming and natural patches; flickers with forest in Andean slopes
+35,all,Oil palm,human_use,high,confirmed,
+36,all,Perennial crop,human_use,high,confirmed,
+39,all,Soybean,human_use,high,confirmed,
+40,all,Rice,human_use,high,confirmed,
+41,all,Other temporary crops,human_use,high,confirmed,
+46,all,Coffee,human_use,high,confirmed,
+47,all,Citrus,human_use,high,confirmed,
+48,all,Other perennial crops,human_use,high,confirmed,
+62,all,Cotton,human_use,high,confirmed,
+72,all,Other crops,human_use,high,confirmed,
+24,all,Urban infrastructure,human_use,high,confirmed,
+25,all,Other non-vegetated anthropic area,human_use,high,confirmed,
+30,all,Mining,human_use,high,confirmed,
+31,all,Aquaculture,human_use,high,confirmed,
+26,all,Water (level 1),other,high,confirmed,Water is neither natural vegetation nor human use
+33,all,River and lake,other,high,confirmed,
+27,all,Not observed,other,high,confirmed,Cloud or no data in that year
+0,all,No data,other,high,confirmed,
+51,all,Lowland flooded grassland,natural,high,confirmed,Peru C4 legend (documented)
+52,all,Coastal salt flat,natural,high,confirmed,Peru C4 legend (documented)
+70,all,"Fog oasis (lomas, beta)",natural,high,confirmed,Peru C4 legend (documented)
+92,all,Rocky surface,natural,high,confirmed,Peru C4 legend (documented)
+45,all,Savanna and natural grassland,natural,inferred,confirmed,Mexico C1: code inferred from platform legend order
+88,all,Temperate forest,natural,inferred,confirmed,Mexico C1: code inferred from platform legend order
+89,all,Tropical dry forest,natural,inferred,confirmed,Mexico C1: code inferred from platform legend order; main class in P10
+25,Mexico,Other non-vegetated area (bare soil),other,inferred,confirmed,"Mexico only: overrides the 'all' row; in Mexico 25 means bare soil, not anthropic"

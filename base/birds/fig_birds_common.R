@@ -305,4 +305,4 @@ migration_plot <- function(mig_tab, file) {
   save_png(p, file, 5.2, 2.6)
 }
 
-message("fig_birds_common.R loaded: layer '", LAYER, "', ", n_areas, " NCI areas in pa_sf.rds")
+message("fig_birds_common.R loaded: layer '", LAYER, "', ", n_areas, " NCI conservation units in pa_sf.rds")

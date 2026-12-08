@@ -1,0 +1,6 @@
+﻿Tipo_Gover,management_type,status
+Autoridad Nacional,national_state,confirmed
+Autoridad Subnacional,subnational_state,confirmed
+Comunidad Local e Indígena,community,confirmed
+Privada,private,confirmed
+Organización Sin Ánimo de Lucro,ngo,confirmed

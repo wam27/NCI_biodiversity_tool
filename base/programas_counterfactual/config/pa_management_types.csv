@@ -1,0 +1,34 @@
+﻿layer_key,field,match,value,management_type,status,note
+bo_sdsn_areas_protegidas_2025,NIVEL,exact,Nacional,national_state,confirmed,
+bo_sdsn_areas_protegidas_2025,NIVEL,exact,Departamental,subnational_state,confirmed,
+bo_sdsn_areas_protegidas_2025,NIVEL,exact,Municipal,subnational_state,confirmed,
+bo_sdsn_areas_protegidas_2025,NIVEL,exact,Indígena,community,confirmed,
+bo_sdsn_areas_protegidas_2025,NIVEL,exact,Privada,private,confirmed,
+co_sinap_20261106,ap_categor,exact,Parque Nacional Natural,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Santuario de Fauna y Flora,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Santuario de Flora,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Reservas Forestales Protectoras Nacionales,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Distritos Nacionales de Manejo Integrado,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Área Natural Única,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Vía Parque,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Reserva Natural,national_state,confirmed,
+co_sinap_20261106,ap_categor,exact,Distritos Regionales de Manejo Integrado,subnational_state,confirmed,Regional environmental authorities (CAR)
+co_sinap_20261106,ap_categor,exact,Reservas Forestales Protectoras Regionales,subnational_state,confirmed,Regional environmental authorities (CAR)
+co_sinap_20261106,ap_categor,exact,Parques Naturales Regionales,subnational_state,confirmed,Regional environmental authorities (CAR)
+co_sinap_20261106,ap_categor,exact,Distritos de Conservación de Suelos,subnational_state,confirmed,Regional environmental authorities (CAR)
+co_sinap_20261106,ap_categor,exact,Áreas de Recreación,subnational_state,confirmed,Regional environmental authorities (CAR)
+co_sinap_20261106,ap_categor,exact,Reserva Natural de la Sociedad Civil,private,confirmed,
+ec_v_fa210_snap_dpolygon_abr2026,subap,exact,ESTATAL,national_state,confirmed,
+ec_v_fa210_snap_dpolygon_abr2026,subap,exact,GOBIERNO AUTÓNOMO DESCENTRALIZADO,subnational_state,confirmed,
+ec_v_fa210_snap_dpolygon_abr2026,subap,exact,COMUNITARIO,community,confirmed,
+ec_v_fa210_snap_dpolygon_abr2026,subap,exact,PRIVADO,private,confirmed,
+ec_acus_acmus_2026,CATEGORIA,exact,MUNICIPAL,subnational_state,confirmed,
+ec_acus_acmus_2026,CATEGORIA,exact,PROVINCIAL,subnational_state,confirmed,
+ec_v_hd002_aph_apolygon_abr2026,*,all,*,water_protection,confirmed,Water-protection areas (D13)
+me_232_anp_itrf08_19162026,*,all,*,national_state,confirmed,Federal protected areas (CONANP)
+me_623_advc_vigentes_junio_2026,TIPO_PROP,regex,(?i)ejido|comun|uso com|social,community,confirmed,Ownership field has ~40 spellings; keyword rule
+me_623_advc_vigentes_junio_2026,TIPO_PROP,regex,(?i).*,private,confirmed,All other ownership types
+pe_anp_nacional_definitivas,anp_cate,exact,Reserva Comunal,community,confirmed,Co-managed with indigenous organisations; counted as community (decision 2026-12-03)
+pe_anp_nacional_definitivas,*,all,*,national_state,confirmed,All other SERNANP categories
+pe_areas_conservacion_regional,*,all,*,subnational_state,confirmed,Regional governments
+pe_areas_conservacion_privada,*,all,*,private,confirmed,
