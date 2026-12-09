@@ -14,7 +14,7 @@
 # under any text encoding.
 # =============================================================================
 
-CONFIG_VERSION <- "0.7 (2026-12-04)"   # v0.7: NCI layer CA3 with designation years (D35)
+CONFIG_VERSION <- "0.8 (2026-12-08)"   # v0.8: SAMPLE block for the analysis sample (D40, D41)
 
 # ---- Locations ---------------------------------------------------------------
 ROOT     <- "Z:/NCI_2026"
@@ -179,6 +179,24 @@ PROFILE <- list(
   min_events        = 30,                    # fewer sample points with an event = too few to test
   hansen_miss_flag  = 15,                    # % of MapBiomas forest that Hansen misses -> flag
   road_window_deg   = 1.5                    # roads are read up to this far outside the points
+)
+
+# ---- Analysis sample (step 1 of ANALYSIS_PLAN; D40, D41) ----------------------------
+# A fixed grid per programme. Point IDs come from the grid position, so unchanged
+# land always gives the same points. Spacing starts at the value below and is
+# halved (never below min_spacing_m) until NCI land has min_events expected
+# conversion events; any remaining shortfall is recorded, not hidden.
+SAMPLE <- list(
+  spacing_m        = c(`1` = 250, `2` = 250, `3` = 1000, `4` = 500, `5` = 250,
+                       `6` = 1000, `7` = 250, `8` = 500, `9` = 1000, `10` = 250),
+  min_spacing_m    = 250,
+  min_events       = 100,     # expected NCI conversion events (whole 1985-2024 period)
+  comparison_ratio = 5,       # comparison points per NCI point, per comparison group
+  national_pa_programmes = c(3, 4, 6, 8, 9),   # national PAs as a second comparison (D28, D32, D33)
+  exclusion_buffer_km = 1,    # comparison points closer than this to NCI land: excluded from main analysis
+  rings_km         = c(0, 1, 5, 10),            # spillover rings
+  min_unit_points  = 30,      # units with fewer points are flagged as too small to analyse alone
+  area_check_tol   = 0.02     # points x spacing^2 must match area within 2% (units with >= 400 points)
 )
 
 # ---- Still pending (settled in the geometry and terrain audit) -------------------

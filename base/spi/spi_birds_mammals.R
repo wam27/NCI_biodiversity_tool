@@ -19,8 +19,10 @@
 #
 # HABITAT MAP USED FOR EACH SPECIES (column map_used in the outputs)
 #   birds   : AOH (Huang 2021, else Lumbierres 2022); BirdLife range if no AOH
-#   mammals : AOH (Lumbierres 2022); MDD range if no AOH
-#   Marine species are left out (the SPI here is for land).
+#   mammals : AOH (Lumbierres 2022; all-mammal file from preprocess_mammal_aoh_all.R
+#             when it exists); MDD range if no AOH
+#   Marine species are left out (the SPI here is for land); for birds, pelagic
+#   seabird families are removed by name (the bird table has no marine flag).
 #
 # PROTECTED NETWORKS COMPARED IN EVERY REGION
 #   official      all official protected areas (the national layer, 3,605 areas)
@@ -70,7 +72,8 @@ T_LOW     <- 10000; T_HIGH <- 250000; T_MIN <- 0.15   # Map of Life targets
 COUNTRIES <- c("Mexico", "Colombia", "Ecuador", "Peru", "Bolivia")
 
 SRC <- list(
-  mammals = list(aoh = "mammal_species_aoh_simplified.rds",
+  mammals = list(aoh = if (file.exists(file.path(RDS, "mammal_species_aoh_all_simplified.rds")))
+                          "mammal_species_aoh_all_simplified.rds" else "mammal_species_aoh_simplified.rds",   # all-mammal AOH (preprocess_mammal_aoh_all.R) if made
                  range = "assess/mammal_mdd_all_simplified.rds",
                  species = "assess/species_mammals.rds", range_name = "MDD range"),
   birds   = list(aoh = "bird_species_aoh_simplified.rds",
@@ -163,10 +166,21 @@ for (grp in GROUPS) {
   aoh <- readRDS(if (file.exists(prep)) prep else file.path(RDS, s$aoh)); names(aoh)[names(aoh) == attr(aoh, "sf_column")] <- "geometry"; st_geometry(aoh) <- "geometry"
   rng <- readRDS(file.path(RDS, s$range)); names(rng)[names(rng) == attr(rng, "sf_column")] <- "geometry"; st_geometry(rng) <- "geometry"
   # species universe: land species with a range or AOH map
+  # seabirds: the bird species table marks every species as land, so pelagic seabird
+  # families are removed here (effect tested 8 Dec: < 0.5 SPI points)
+  SEABIRD_FAM <- c("procellariidae", "hydrobatidae", "oceanitidae", "diomedeidae", "sulidae", "fregatidae",
+                   "phaethontidae", "spheniscidae", "stercorariidae", "pelecanidae", "phalacrocoracidae")
+  if (grp == "birds") spp[tolower(family) %in% SEABIRD_FAM |
+                          (tolower(family) == "laridae" & grepl("^(Anous|Sterna|Onychoprion|Gygis|Thalasseus|Sternula|Larus|Leucophaeus|Creagrus|Xema|Rynchops) ", sci_name)),
+                          marine := TRUE]
   univ <- spp[marine %in% FALSE & sci_name %in% union(aoh$sci_name, rng$sci_name), sci_name]
   if (!is.null(TEST_N)) univ <- head(univ, TEST_N)
   done <- if (file.exists(ck)) readRDS(ck) else list()
   todo <- setdiff(univ, names(done))
+  # species done earlier with a range map that now have an AOH are measured again
+  redo <- names(done)[vapply(done, function(d) nrow(d) > 0 && d$map_used[1] != "AOH", logical(1))]
+  redo <- intersect(intersect(redo, aoh$sci_name), univ)
+  if (length(redo)) { say("%d species now have an AOH and are measured again", length(redo)); todo <- c(todo, redo) }
   say("%d land species (%d with AOH); %d already done, %d to do", length(univ), sum(univ %in% aoh$sci_name), length(done), length(todo))
   t0 <- Sys.time()
   for (k in seq_along(todo)) {

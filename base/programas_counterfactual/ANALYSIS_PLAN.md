@@ -1,6 +1,6 @@
 # Programas Counterfactual: analysis plan
 
-Version 0.1, 8 December 2026. Wilderson Medina. Draft for review: no analysis script is written until this plan is approved.
+Version 0.1, 8 December 2026. Wilderson Medina. **Approved 8 December 2026 with all recommended defaults (PROTOCOL D40).** Scripts are written one step at a time, each after its design is agreed.
 
 Decisions cited as D## are recorded in `PROTOCOL.md`. This plan turns them into concrete steps. Where a choice is still open it is marked **[to decide]**, with a recommended default.
 
