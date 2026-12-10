@@ -14,7 +14,7 @@
 # under any text encoding.
 # =============================================================================
 
-CONFIG_VERSION <- "0.8 (2026-12-08)"   # v0.8: SAMPLE block for the analysis sample (D40, D41)
+CONFIG_VERSION <- "0.12 (2026-12-09)"  # v0.12: SPILL block, 2,000 placebos (D54)
 
 # ---- Locations ---------------------------------------------------------------
 ROOT     <- "Z:/NCI_2026"
@@ -43,7 +43,12 @@ IN <- list(
   nci        = file.path(ROOT, "Data/Protected_Areas/NCI_CA3/202610_NCI_UdC.shp"),   # D35: CA3 (with years)
   pa_zip_dir = file.path(ROOT, "Data/Protected_Areas/WDPA/National_PAs"),
   pilot_aoi  = file.path(ROOT, "Data/Protected_Areas/Programas/Supermosaicos/PA_AOI_threat.shp"),
-  grip4_dir  = file.path(ROOT, "Data/Roads/GRIP4")          # GRIP4 zipped file geodatabases
+  grip4_dir  = file.path(ROOT, "Data/Roads/GRIP4"),         # GRIP4 zipped file geodatabases
+  # Pressure layers (D38, D39)
+  geocatmin_dir  = file.path(ROOT, "Data/Pressures/GEOCATMIN"),       # Peru mining cadastre, 3 UTM zones
+  raisg_mining   = file.path(ROOT, "Data/Pressures/RAISG/zonas_mineria_junho2026/mineria.shp"),
+  raisg_oil      = file.path(ROOT, "Data/Pressures/RAISG/petroleo_junho2026/petroleo.shp"),
+  raisg_illegal  = file.path(ROOT, "Data/Pressures/RAISG/MIneriaIlegal_2020/MineriaIlegal_pol.shp")
 )
 
 DIR <- list(
@@ -196,7 +201,84 @@ SAMPLE <- list(
   exclusion_buffer_km = 1,    # comparison points closer than this to NCI land: excluded from main analysis
   rings_km         = c(0, 1, 5, 10),            # spillover rings
   min_unit_points  = 30,      # units with fewer points are flagged as too small to analyse alone
-  area_check_tol   = 0.02     # points x spacing^2 must match area within 2% (units with >= 400 points)
+  area_check_tol   = 0.02,    # programme NCI area from points must match within 2%
+  unit_area_tol    = 0.05     # per unit (>= 400 points): 2-5% = edge effect note; > 5% = investigate
+)
+
+# ---- Outcomes (step 3 of ANALYSIS_PLAN; D26, D27, D38, D39, D44) ------------------
+OUTCOME <- list(
+  lc_years            = 1985:2024,
+  persistence_years   = 3,              # D27: human use must last this many consecutive years
+  persistence_years_c21 = 5,            # D45 sensitivity: conversions to class 21 must last this long
+  clip_second_country = c(2, 3, 5),     # D31: drop points outside the programme's main country
+  # GEOCATMIN: which records are mining claims, and which of them have expired (D39)
+  claim_pattern       = "D\\.M\\.|Acumulaci",                     # excludes plants, tailings, quarries
+  expired_pattern     = "Exting|Ext\\.|Retiro"
+)
+
+# ---- Matching (step 4 of ANALYSIS_PLAN; D40, D46) -----------------------------------
+MATCH <- list(
+  ratio          = 3,       # comparison points per NCI point
+  replace        = TRUE,    # a comparison point may serve several NCI points
+  method         = "mahalanobis_within_ps_caliper",   # D47 (documentation; set in 06_match.R)
+  caliper_sd     = 0.2,     # in standard deviations of the propensity score (logit)
+  balance_gate   = 0.10,    # D48 tier 1: every |standardised difference| within this = good
+  balance_gate_dr = 0.25,   # D48 tier 2: within this = acceptable ONLY with regression adjustment (doubly robust)
+  sensitivity_calipers = c(log_pop = 0.5, log_travel = 0.5, log_road = 0.5),   # D48: extra-caliper sensitivity run
+  recent_years   = 5,       # "recent conversion" = conversion in the 5 years before designation
+  min_cohort_points = 30,   # cohorts with fewer NCI points are matched but flagged
+  pipeline_from  = 2023,    # units designated from this year on also enter the selection test (D36)
+  last_outcome_year = 2024  # cohorts designated after this year have no "after" (selection test only)
+)
+
+# ---- Effect estimation (step 5 of ANALYSIS_PLAN; D49) ------------------------------
+ESTIMATE <- list(
+  runs            = c("A_unprotected", "A_unprotected_nobuffer", "A_unprotected_calipers",
+                      "A_national_pa", "U_unprotected"),
+  outcomes        = c("conversion", "conversion_final", "conversion_c21strict", "hansen_loss", "tmf_disturbance"),
+  horizon         = 5,     # headline: gap 5 years after designation
+  min_years_after = 5,     # cohorts with fewer years after designation = "early signal" (D36)
+  last_year       = 2024,
+  event_max       = 15,    # event-time curve up to 15 years after designation
+  pre_window      = 15,    # pre-designation event study: 15 years before
+  placebo_shift   = 10,    # fake designation 10 years earlier (the 5 years before designation are matched on)
+  placebo_window  = 5,     # placebo outcome: conversion in the 5 years after the fake date
+  boot_reps       = 999,
+  block_km        = 10,    # comparison land resampled in 10 x 10 km blocks; NCI land by unit
+  moran_points    = 3000,  # subsample for Moran's I of residuals
+  moran_band_km   = 2,     # neighbours = points within this distance
+  min_cf_for_share = 0.005 # D50: share avoided reported only if counterfactual >= 0.5%
+)
+
+# ---- Placebo areas (step 8 of ANALYSIS_PLAN; D28, D29, D52) -------------------------
+PLACEBO <- list(
+  n_per_unit      = 2000,  # fake reserves per NCI unit (D54: raised from 500 so p-values are not capped)
+  shape           = "compact",  # compact blobs of the same area grown around a random seed point
+  min_unit_points = 30,    # units with fewer at-risk points: in the programme test only
+  last_conf_year  = 2022,  # conversion counted up to the last confirmable year (D50)
+  min_matched_seeds = 20   # D53: fewer seeds in the unit's 10-90% remoteness range -> use its full range
+)
+
+# ---- Spillover (step 9 of ANALYSIS_PLAN; D54) ---------------------------------------
+SPILL <- list(
+  rings_km      = c(0, 1, 5, 10),   # rings of unprotected land around NCI land
+  far_km        = 10,               # comparison land: unprotected land at least this far from NCI
+  min_far_km2   = 500,              # full test only if a country has this much far land in the programme
+  last_conf_year = 2022             # conversion counted up to the last confirmable year (D50)
+)
+
+# ---- Reporting (step 10 of ANALYSIS_PLAN; Rules 1 and 9; D56) ------------------------
+# Wording rules: the summary never says more than the evidence allows.
+#   clear evidence      = main interval excludes zero AND remoteness-matched placebo p < placebo_alpha
+#   consistent evidence = one of the two, and >= consistent_share of robustness checks share the sign
+#   no detectable difference = otherwise
+REPORT <- list(
+  placebo_alpha      = 0.05,
+  consistent_share   = 0.75,
+  poor_balance_note  = 25,    # % of main-estimate area from cohorts over 0.25 that triggers a limitation note
+  coverage_note      = 90,    # % of NCI land matched below which a limitation note is added
+  moran_note         = 0.10,  # Moran's I above which residual spatial pattern is noted
+  word               = TRUE   # also write a Word (.docx) version through pandoc
 )
 
 # ---- Still pending (settled in the geometry and terrain audit) -------------------

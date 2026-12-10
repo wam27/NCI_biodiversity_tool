@@ -94,7 +94,7 @@ The pilot matched NCI pixels to unprotected pixels on a propensity score and rep
 3. **Pre-existing pressure**: concessions filed before the designation year (Peru, D39), distance to road, travel time, population 2000.
 4. **Calipers and overlap**: a match is accepted only if close enough **[to decide; recommended 0.2 standard deviations of the propensity score]**; NCI land with no comparable land is reported, not forced into a poor match. The share of NCI land that could be matched is reported for every estimate.
 
-Balance target: every standardised difference within ±0.1 after matching. If it cannot be reached, the estimate is reported as "not estimable" (PROTOCOL stage 5 gate).
+Balance target (D48): every standardised difference within ±0.1 after matching is good; up to ±0.25 is acceptable only with regression adjustment for the same variables in the effect model (doubly robust); beyond ±0.25 the estimate is reported as "not estimable".
 
 Estimand: **ATT** (effect on the land NCI actually protects) is the main result; ATO (overlap-weighted) is kept as a robustness check, as in the pilot.
 
@@ -140,7 +140,7 @@ Rings around NCI units **[to decide; recommended 0–1, 1–5 and 5–10 km]** a
 
 | Check | Why |
 |---|---|
-| Class 21 (mosaic of uses) as natural instead of human use | Essential in the Andes and P5 (D30, D32) |
+| Conversions to class 21 (farmland) must last ≥5 years instead of 3 | Separates lasting farmland from forest–farm flicker; replaces the earlier "class 21 as natural" test (D45) |
 | Persistence: human use in the final year instead of ≥3 years | D27 |
 | Hansen at 10% instead of 30% canopy | D26 |
 | Without the 1 km buffer exclusion | Tests spillover contamination |

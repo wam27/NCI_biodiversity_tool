@@ -182,49 +182,9 @@ log_msg("  Earth Engine class lists match the confirmed table; no unmapped class
 # 2. Distance to the nearest road (GRIP4)
 # =============================================================================
 log_msg("\n[2] Road distance from GRIP4")
-grip_dir <- file.path(DIR$inputs, "grip4")
-dir.create(grip_dir, recursive = TRUE, showWarnings = FALSE)
-for (z in list.files(IN$grip4_dir, pattern = "\\.zip$", full.names = TRUE)) {
-  gdb <- unique(sub("/.*$", "", grep("\\.gdb/", utils::unzip(z, list = TRUE)$Name, value = TRUE)))
-  if (length(gdb) && !dir.exists(file.path(grip_dir, gdb[1]))) {
-    log_msg("  Unzipping ", basename(z), " (once)")
-    utils::unzip(z, exdir = grip_dir)
-  }
-}
-gdbs <- list.dirs(grip_dir, recursive = FALSE)
-gdbs <- gdbs[grepl("\\.gdb$", gdbs)]
-if (!length(gdbs)) stop("No GRIP4 .gdb found in ", grip_dir, call. = FALSE)
-
-road_distance <- function(pts) {
-  ll <- sf::st_as_sf(pts, coords = c("longitude", "latitude"), crs = 4326)
-  bb <- sf::st_bbox(ll); w <- PROFILE$road_window_deg
-  x0 <- bb[["xmin"]] - w; x1 <- bb[["xmax"]] + w; y0 <- bb[["ymin"]] - w; y1 <- bb[["ymax"]] + w
-  # Window edges densified every 0.05 degrees so they stay true when projected.
-  sx <- seq(x0, x1, length.out = max(2, ceiling((x1 - x0) / 0.05)))
-  sy <- seq(y0, y1, length.out = max(2, ceiling((y1 - y0) / 0.05)))
-  ring <- rbind(cbind(sx, y0), cbind(x1, sy[-1]), cbind(rev(sx)[-1], y1), cbind(x0, rev(sy)[-1]))
-  win <- sf::st_sfc(sf::st_polygon(list(unname(ring))), crs = 4326)
-  wkt <- sf::st_as_text(sf::st_as_sfc(sf::st_bbox(win)))
-  roads <- do.call(c, lapply(gdbs, function(g) {
-    lyr <- sf::st_layers(g)$name[1]
-    sf::st_geometry(sf::st_read(g, layer = lyr, wkt_filter = wkt, quiet = TRUE))
-  }))
-  out <- data.frame(pt_id = pts$pt_id, road_dist_km = NA_real_, road_uncertain = TRUE,
-                    stringsAsFactors = FALSE)
-  if (!length(roads)) return(list(d = out, n_roads = 0))
-  crs <- local_laea(ll)
-  p <- sf::st_transform(ll, crs)
-  r <- sf::st_transform(roads, crs)
-  nn <- sf::st_nearest_feature(p, r)
-  dist <- as.numeric(sf::st_distance(p, r[nn], by_element = TRUE))
-  # The nearest road found is certain only if it is closer than the edge of the
-  # window searched; otherwise a nearer road could lie outside the window.
-  edge <- sf::st_boundary(sf::st_transform(win, crs))
-  margin <- as.numeric(sf::st_distance(p, edge))
-  out$road_dist_km  <- dist / 1000
-  out$road_uncertain <- dist > margin
-  list(d = out, n_roads = length(r))
-}
+# GRIP4 handling and the distance function live in R/utils.R (shared with 05).
+gdbs <- grip4_gdbs()
+road_distance <- function(pts) road_distance_window(pts, gdbs, PROFILE$road_window_deg)
 
 rd_all <- list(); rd_chk <- list()
 for (p in sort(unique(d$prog_id))) {

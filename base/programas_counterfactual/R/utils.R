@@ -551,3 +551,71 @@ load_official_layers <- function() {
   }
   out
 }
+
+
+# ---- Search windows and roads (shared by 03_profile.R and 05_outcomes.R) ---------
+# A lon/lat rectangle around points, w degrees wider on every side, with edges
+# densified every 0.05 degrees so they stay true when projected.
+window_polygon <- function(ll, w) {
+  bb <- sf::st_bbox(ll)
+  x0 <- bb[["xmin"]] - w; x1 <- bb[["xmax"]] + w; y0 <- bb[["ymin"]] - w; y1 <- bb[["ymax"]] + w
+  sx <- seq(x0, x1, length.out = max(2, ceiling((x1 - x0) / 0.05)))
+  sy <- seq(y0, y1, length.out = max(2, ceiling((y1 - y0) / 0.05)))
+  ring <- rbind(cbind(sx, y0), cbind(x1, sy[-1]), cbind(rev(sx)[-1], y1), cbind(x0, rev(sy)[-1]))
+  sf::st_sfc(sf::st_polygon(list(unname(ring))), crs = 4326)
+}
+
+# GRIP4 file geodatabases: unzipped once into 00_inputs/grip4.
+grip4_gdbs <- function() {
+  grip_dir <- file.path(DIR$inputs, "grip4")
+  dir.create(grip_dir, recursive = TRUE, showWarnings = FALSE)
+  for (z in list.files(IN$grip4_dir, pattern = "\\.zip$", full.names = TRUE)) {
+    gdb <- unique(sub("/.*$", "", grep("\\.gdb/", utils::unzip(z, list = TRUE)$Name, value = TRUE)))
+    if (length(gdb) && !dir.exists(file.path(grip_dir, gdb[1]))) {
+      log_msg("  Unzipping ", basename(z), " (once)")
+      utils::unzip(z, exdir = grip_dir)
+    }
+  }
+  g <- list.dirs(grip_dir, recursive = FALSE)
+  g <- g[grepl("\\.gdb$", g)]
+  if (!length(g)) stop("No GRIP4 .gdb found in ", grip_dir, call. = FALSE)
+  g
+}
+
+# Exact distance (km) from each point (pt_id, longitude, latitude) to the nearest
+# GRIP4 road, in an equal-area projection centred on the points. Roads are read
+# only within w degrees of the points; a distance is flagged uncertain when the
+# edge of that window is closer than the road found.
+road_distance_window <- function(pts, gdbs, w) {
+  ll  <- sf::st_as_sf(pts, coords = c("longitude", "latitude"), crs = 4326)
+  win <- window_polygon(ll, w)
+  wkt <- sf::st_as_text(sf::st_as_sfc(sf::st_bbox(win)))
+  roads <- do.call(c, lapply(gdbs, function(g) {
+    lyr <- sf::st_layers(g)$name[1]
+    sf::st_geometry(sf::st_read(g, layer = lyr, wkt_filter = wkt, quiet = TRUE))
+  }))
+  out <- data.frame(pt_id = pts$pt_id, road_dist_km = NA_real_, road_uncertain = TRUE,
+                    stringsAsFactors = FALSE)
+  if (!length(roads)) return(list(d = out, n_roads = 0))
+  crs <- local_laea(ll)
+  p <- sf::st_transform(ll, crs)
+  r <- sf::st_transform(roads, crs)
+  nn <- sf::st_nearest_feature(p, r)
+  dist <- as.numeric(sf::st_distance(p, r[nn], by_element = TRUE))
+  margin <- as.numeric(sf::st_distance(p, sf::st_boundary(sf::st_transform(win, crs))))
+  out$road_dist_km   <- dist / 1000
+  out$road_uncertain <- dist > margin
+  list(d = out, n_roads = length(r))
+}
+
+# Read only the features of a layer that fall in a lon/lat window, whatever the
+# layer's own coordinate system (the filter must be given in that system).
+read_in_window <- function(dsn, win_ll) {
+  lyr <- sf::st_layers(dsn)$name[1]
+  crs0 <- sf::st_crs(sf::st_read(dsn, query = sprintf('SELECT * FROM "%s" WHERE FID < 1', lyr), quiet = TRUE))
+  if (is.na(crs0)) stop("No coordinate system in ", dsn, call. = FALSE)
+  wkt <- sf::st_as_text(sf::st_as_sfc(sf::st_bbox(sf::st_transform(win_ll, crs0))))
+  x <- sf::st_read(dsn, layer = lyr, wkt_filter = wkt, quiet = TRUE)
+  if (!nrow(x)) return(x)
+  sf::st_make_valid(sf::st_zm(x))
+}

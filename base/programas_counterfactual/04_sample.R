@@ -1,5 +1,10 @@
 # =============================================================================
-# 04_sample.R  -  analysis sample: a fixed grid per programme          (v0.1)
+# 04_sample.R  -  analysis sample: a fixed grid per programme          (v0.2)
+# v0.2: fixed the conversion-rate lookup (v0.1 recycled a shorter condition
+#       vector, giving wrong expected events and keeping P8 at 500 m);
+#       small NCI units densified to the 250 m grid (D42); each point carries
+#       grid_m (grid of its ID) and spacing_m (area weight = spacing_m^2);
+#       per-unit area differences of 2-5% are noted as edge effects.
 # -----------------------------------------------------------------------------
 # Step 1 of ANALYSIS_PLAN.md (D40, D41).
 #
@@ -13,9 +18,9 @@
 #      (P04_g500_x100123_y099876), so unchanged land always gives the same IDs.
 #   3. Keeps ALL points on NCI land (every zone class of zone "nci", including
 #      units designated 2023-2026) and, per comparison group (unprotected land;
-#      national protected areas where D28/D32/D33 use them), keeps every k-th
-#      grid row and column so the group has about SAMPLE$comparison_ratio points
-#      per NCI point, evenly spread. Groups with fewer points keep them all.
+#      national protected areas where D28/D32/D33 use them), keeps every k1-th
+#      grid column and k2-th row so the group has about SAMPLE$comparison_ratio
+#      points per NCI point, evenly spread. Groups with fewer keep them all.
 #   4. Labels each point (zone, unit, designation year and type, ...), and gives
 #      comparison points their distance to NCI land, the 1 km exclusion flag and
 #      the spillover ring.
@@ -75,7 +80,8 @@ pf <-readr::read_csv(file.path(DIR$covariates, "profile_points_covariates.csv"),
 
 # Expected conversion rate (share of points converted 1985-2024), area-weighted.
 rate_of <- function(p, cond) {
-  g <- pf[pf$prog_id == p & cond(pf[pf$prog_id == p, ]), ]
+  g <- pf[pf$prog_id == p, ]            # v0.2: filter the programme first, then the condition
+  g <- g[cond(g), ]
   k <- !is.na(g$natural_to_human)
   if (!any(k)) return(NA_real_)
   sum(g$w[k] * g$natural_to_human[k]) / sum(g$w[k])
@@ -118,23 +124,35 @@ sample_programme <- function(pr) {
   off <- stats::runif(2, 0, s)
   grid_points <- function(geom, k) {
     # Points of the global grid (offset off, spacing s) inside the bbox of geom,
-    # keeping only rows and columns whose index is a multiple of k.
+    # keeping columns whose index is a multiple of k[1] and rows a multiple of k[2].
     bb <- sf::st_bbox(geom)
     i <- seq(ceiling((bb[["xmin"]] - off[1]) / s), floor((bb[["xmax"]] - off[1]) / s))
     j <- seq(ceiling((bb[["ymin"]] - off[2]) / s), floor((bb[["ymax"]] - off[2]) / s))
-    i <- i[i %% k == 0]; j <- j[j %% k == 0]
+    i <- i[i %% k[1] == 0]; j <- j[j %% k[2] == 0]
     if (!length(i) || !length(j)) return(NULL)
     ij <- expand.grid(i = i, j = j)
     data.frame(i = ij$i, j = ij$j, x = off[1] + ij$i * s, y = off[2] + ij$j * s)
   }
 
+  # Thinning steps (columns, rows) whose product is closest to the reduction
+  # needed, without thinning below the target ratio by more than one step.
+  thin_steps <- function(f) {
+    if (f < 1.5) return(c(1L, 1L))
+    best <- c(1L, 1L); err <- Inf
+    for (ki in seq_len(ceiling(sqrt(f)) + 1)) {
+      kj <- max(1L, as.integer(round(f / ki)))
+      e <- abs(ki * kj - f)
+      if (e < err) { err <- e; best <- c(as.integer(ki), kj) }
+    }
+    best
+  }
   n_nci_full <- area[["nci"]] * 1e6 / s^2
   pts_all <- list(); grp_rows <- list()
   for (gname in groups) {
     zg <- z[z$group == gname, ]
     if (!nrow(zg)) next
     n_full <- area[[gname]] * 1e6 / s^2
-    k <- if (gname == "nci") 1L else max(1L, as.integer(floor(sqrt(n_full / (SAMPLE$comparison_ratio * n_nci_full)))))
+    k <- if (gname == "nci") c(1L, 1L) else thin_steps(n_full / (SAMPLE$comparison_ratio * n_nci_full))
     cand <- grid_points(zg, k)
     if (is.null(cand)) next
     cp <- sf::st_as_sf(cand, coords = c("x", "y"), crs = crs, remove = FALSE)
@@ -145,19 +163,70 @@ sample_programme <- function(pr) {
     cp <- cp[keep, ]
     j1 <- vapply(hit[keep], `[`, integer(1), 1)
     a <- sf::st_drop_geometry(zg)[j1, ]
-    cp$group <- gname; cp$k_thin <- k; cp$n_zone_hits <- nh[keep]
+    cp$group <- gname; cp$k_thin <- paste0(k[1], "x", k[2]); cp$n_zone_hits <- nh[keep]
     for (col in c("zone", "zone_class", "unit_id", "unit_name", "unit_year", "designation_type",
                   "governance_type", "nci_category", "stack_depth", "pa_name"))
       cp[[col]] <- if (col %in% names(a)) a[[col]] else NA
     pts_all[[gname]] <- cp
     grp_rows[[gname]] <- data.frame(prog_id = p, group = gname, area_km2 = round(area[[gname]], 1),
-                                    thinning_k = k, points = nrow(cp),
+                                    thinning = paste0("every ", k[1], " column(s) x every ", k[2], " row(s)"),
+                                    points = nrow(cp),
                                     points_per_nci_point = NA_real_, stringsAsFactors = FALSE)
   }
   pts <- do.call(rbind, unname(pts_all))
   if (is.null(pts) || !nrow(pts)) stop("no points")
   grp <- do.call(rbind, unname(grp_rows))
+  pts$grid_m <- s        # grid the ID refers to
+  pts$spacing_m <- s     # area each point represents (spacing^2); used as weight
+
+  # ---- Densify small NCI units (D42) -------------------------------------------
+  # Units that would get fewer than SAMPLE$min_unit_points points are sampled on
+  # the finer grid (SAMPLE$min_spacing_m), nested in the main grid: same origin,
+  # so main-grid nodes are fine-grid nodes too. Main-grid points already inside
+  # these units are kept (their spacing_m becomes the fine spacing); fine-grid
+  # points are added between them. IDs stay stable (they name their own grid).
+  fs <- SAMPLE$min_spacing_m
+  small <- integer(0)
+  if (s > fs) {
+    zn_all <- z[z$group == "nci", ]
+    uids <- unique(zn_all$unit_id)
+    cnt <- table(pts$unit_id[pts$group == "nci"])
+    nu <- as.integer(cnt[as.character(uids)]); nu[is.na(nu)] <- 0L
+    small <- uids[nu < SAMPLE$min_unit_points]
+    m <- as.integer(round(s / fs))
+    fine <- lapply(small, function(u) {
+      zu <- zn_all[zn_all$unit_id == u, ]
+      bb <- sf::st_bbox(zu)
+      fi <- seq(ceiling((bb[["xmin"]] - off[1]) / fs), floor((bb[["xmax"]] - off[1]) / fs))
+      fj <- seq(ceiling((bb[["ymin"]] - off[2]) / fs), floor((bb[["ymax"]] - off[2]) / fs))
+      if (!length(fi) || !length(fj)) return(NULL)
+      ij <- expand.grid(i = fi, j = fj)
+      ij <- ij[!(ij$i %% m == 0 & ij$j %% m == 0), ]          # main-grid nodes: already sampled
+      if (!nrow(ij)) return(NULL)
+      cp <- sf::st_as_sf(data.frame(i = ij$i, j = ij$j, x = off[1] + ij$i * fs, y = off[2] + ij$j * fs),
+                         coords = c("x", "y"), crs = crs, remove = FALSE)
+      hit <- sf::st_intersects(cp, zu)
+      nh <- lengths(hit); keep <- nh > 0
+      if (!any(keep)) return(NULL)
+      cp <- cp[keep, ]
+      a <- sf::st_drop_geometry(zu)[vapply(hit[keep], `[`, integer(1), 1), ]
+      cp$group <- "nci"; cp$k_thin <- "1x1"; cp$n_zone_hits <- nh[keep]
+      for (col in c("zone", "zone_class", "unit_id", "unit_name", "unit_year", "designation_type",
+                    "governance_type", "nci_category", "stack_depth", "pa_name"))
+        cp[[col]] <- if (col %in% names(a)) a[[col]] else NA
+      cp$grid_m <- fs; cp$spacing_m <- fs
+      cp
+    })
+    fine <- do.call(rbind, Filter(Negate(is.null), fine))
+    if (length(small)) {
+      pts$spacing_m[pts$group == "nci" & pts$unit_id %in% small] <- fs
+      if (!is.null(fine) && nrow(fine)) pts <- rbind(pts, fine[, names(pts)])
+      log_msg(sprintf("    %d small unit(s) densified to %d m (+%d points)", length(small), fs,
+                      if (is.null(fine)) 0L else nrow(fine)))
+    }
+  }
   n_nci <- sum(pts$group == "nci")
+  grp$points[grp$group == "nci"] <- n_nci
   grp$points_per_nci_point <- round(grp$points / max(n_nci, 1), 2)
 
   # ---- Distance to NCI land, exclusion buffer, spillover rings -----------------
@@ -176,13 +245,13 @@ sample_programme <- function(pr) {
 
   # ---- IDs, coordinates --------------------------------------------------------
   pts$prog_id <- p
-  pts$spacing_m <- s
-  pts$pt_id <- sprintf("P%02d_g%d_x%06d_y%06d", p, as.integer(s), pts$i + 100000L, pts$j + 100000L)
+  pts$pt_id <- sprintf("P%02d_g%d_x%06d_y%06d", p, as.integer(pts$grid_m),
+                       as.integer(pts$i) + 100000L, as.integer(pts$j) + 100000L)
   ll <- sf::st_coordinates(sf::st_transform(pts, 4326))
   pts$longitude <- round(ll[, 1], 6); pts$latitude <- round(ll[, 2], 6)
 
   # ---- Checks ------------------------------------------------------------------
-  nci_area_pts <- n_nci * s^2 / 1e6
+  nci_area_pts <- sum(pts$spacing_m[pts$group == "nci"]^2) / 1e6
   un <- NULL
   if (n_nci > 0) {
     zn_attr <- sf::st_drop_geometry(z[z$group == "nci", ])
@@ -190,12 +259,20 @@ sample_programme <- function(pr) {
     first <- zn_attr[match(zu$unit_id, zn_attr$unit_id), ]
     zu$unit_name <- first$unit_name; zu$unit_year <- first$unit_year
     zu$designation_type <- first$designation_type; zu$zone_class <- first$zone_class
-    np <- table(pts$unit_id[pts$group == "nci"])
+    pn <- pts[pts$group == "nci", ]
+    np <- table(pn$unit_id)
+    ap <- tapply(pn$spacing_m^2 / 1e6, pn$unit_id, sum)
     zu$points <- as.integer(np[as.character(zu$unit_id)]); zu$points[is.na(zu$points)] <- 0L
-    zu$area_from_points_km2 <- round(zu$points * s^2 / 1e6, 2)
+    zu$densified <- zu$unit_id %in% small
+    zu$area_from_points_km2 <- round(as.numeric(ap[as.character(zu$unit_id)]), 2)
+    zu$area_from_points_km2[is.na(zu$area_from_points_km2)] <- 0
     zu$area_diff_pct <- round(100 * (zu$area_from_points_km2 - zu$area_km2) / zu$area_km2, 2)
+    # A grid over a narrow or ragged unit over- or under-counts its edges, so a
+    # few % difference is expected even with hundreds of points.
     zu$area_check <- ifelse(zu$points < 400, "too few points to check",
-                     ifelse(abs(zu$area_diff_pct) <= 100 * SAMPLE$area_check_tol, "ok", "INVESTIGATE"))
+                     ifelse(abs(zu$area_diff_pct) <= 100 * SAMPLE$area_check_tol, "ok",
+                     ifelse(abs(zu$area_diff_pct) <= 100 * SAMPLE$unit_area_tol, "note: edge effect",
+                            "INVESTIGATE")))
     zu$too_small_alone <- zu$points < SAMPLE$min_unit_points
     zu$years_after_2024 <- 2024 - zu$unit_year
     un <- cbind(prog_id = p, zu[order(-zu$area_km2), ])
@@ -212,7 +289,7 @@ sample_programme <- function(pr) {
                       chk$ids_unique && chk$nci_points_without_year == 0, "ok", "INVESTIGATE")
   if (!chk$ids_unique) stop("duplicate point IDs")
 
-  cols <- c("pt_id", "prog_id", "spacing_m", "i", "j", "group", "zone", "zone_class", "unit_id",
+  cols <- c("pt_id", "prog_id", "grid_m", "spacing_m", "i", "j", "group", "zone", "zone_class", "unit_id",
             "unit_name", "unit_year", "designation_type", "governance_type", "nci_category",
             "stack_depth", "pa_name", "dist_nci_km", "in_exclusion_buffer", "ring", "k_thin",
             "longitude", "latitude")

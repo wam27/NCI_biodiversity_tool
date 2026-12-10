@@ -173,6 +173,8 @@ for (grp in GROUPS) {
   if (grp == "birds") spp[tolower(family) %in% SEABIRD_FAM |
                           (tolower(family) == "laridae" & grepl("^(Anous|Sterna|Onychoprion|Gygis|Thalasseus|Sternula|Larus|Leucophaeus|Creagrus|Xema|Rynchops) ", sci_name)),
                           marine := TRUE]
+  # aquatic mammals (river dolphins, manatee, marine otter) are not land species (added 9 Dec)
+  if (grp == "mammals") spp[grepl("^(Inia|Sotalia|Trichechus) ", sci_name) | sci_name == "Lontra felina", marine := TRUE]
   univ <- spp[marine %in% FALSE & sci_name %in% union(aoh$sci_name, rng$sci_name), sci_name]
   if (!is.null(TEST_N)) univ <- head(univ, TEST_N)
   done <- if (file.exists(ck)) readRDS(ck) else list()
