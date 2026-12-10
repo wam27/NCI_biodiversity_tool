@@ -1,5 +1,6 @@
 // =============================================================================
-// 05_extract.js  -  Programas Counterfactual, analysis extraction (step 2)  v0.1
+// 05_extract.js  -  Programas Counterfactual, analysis extraction (step 2)  v0.2
+// v0.2: single-band images keep their band name (P05 lossyear came out as 'first').
 // -----------------------------------------------------------------------------
 // Step 2 of ANALYSIS_PLAN.md. Measures, at every analysis-sample point of ONE
 // programme, what the analysis needs, in four light tasks (lesson from the 02b
@@ -144,8 +145,11 @@ var TASK_DEF = {
   E3: {name: 'forest',    image: imageE3, bands: BANDS_E3, native: false},
   E4: {name: 'fire',      image: imageE4, bands: BANDS_E4, native: true}
 };
-function sample(img, fc, native) {
-  var args = {collection: fc, reducer: ee.Reducer.first(), tileScale: 4};
+// With a single-band image, reduceRegions names the output after the reducer
+// ("first"), not the band; setOutputs keeps the band name (v0.2 fix: P05 lossyear).
+function sample(img, fc, native, bands) {
+  var red = (bands && bands.length === 1) ? ee.Reducer.first().setOutputs(bands) : ee.Reducer.first();
+  var args = {collection: fc, reducer: red, tileScale: 4};
   if (native) { args.crs = fireProj; args.scale = fireProj.nominalScale(); } else { args.scale = 30; }
   return img.reduceRegions(args);
 }
@@ -173,14 +177,14 @@ if (PREFLIGHT) {
   var test = points.randomColumn('r', 1).sort('r').limit(500);
   TASKS.forEach(function (t) {
     var d = TASK_DEF[t];
-    var out = sample(d.image(), test, d.native);
+    var out = sample(d.image(), test, d.native, d.bands);
     var counts = ee.Dictionary.fromLists(d.bands,
       d.bands.map(function (b) { return out.filter(ee.Filter.notNull([b]).not()).size(); }));
     print(t + ' ' + d.name + ': blanks per column', counts);
   });
   print('=== TEST: 3 points, all tasks ===');
   var t3 = points.limit(3);
-  TASKS.forEach(function (t) { var d = TASK_DEF[t]; print(t, sample(d.image(), t3, d.native)); });
+  TASKS.forEach(function (t) { var d = TASK_DEF[t]; print(t, sample(d.image(), t3, d.native, d.bands)); });
 }
 
 // ---- Export ---------------------------------------------------------------------------------
@@ -195,7 +199,7 @@ if (!PREFLIGHT) {
     for (var i = 0; i < k; i++) {
       var part = pr.filter(ee.Filter.and(ee.Filter.gte('split', i / k), ee.Filter.lt('split', (i + 1) / k)));
       var name = P + '_' + t + '_' + d.name + '_part' + (i + 1) + 'of' + k;
-      Export.table.toDrive({collection: sample(img, part, d.native), description: name,
+      Export.table.toDrive({collection: sample(img, part, d.native, d.bands), description: name,
                             folder: DRIVE_FOLDER, fileNamePrefix: name, fileFormat: 'CSV',
                             selectors: ['pt_id'].concat(d.bands)});
       created++;

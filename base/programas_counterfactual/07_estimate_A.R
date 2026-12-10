@@ -1,5 +1,6 @@
 # =============================================================================
 # 07_estimate_A.R  -  effect estimates for the matched runs (A and U)   (v0.4)
+# v0.5: estimates every matched run found, incl. group runs (D57).
 # v0.4: shared functions moved to R/estimation.R (no change in results).
 # v0.3 (D50): last confirmable year per outcome (no censored zeros); share avoided
 #       only when the counterfactual >= 0.5%; event-time points show their NCI
@@ -58,7 +59,7 @@ SCRIPT_DIR <- "Z:/NCI_2026/Scripts/Git/NCI_biodiversity_tool/base/programas_coun
 source(file.path(SCRIPT_DIR, "00_config.R"))
 source(file.path(SCRIPT_DIR, "R", "estimation.R"))   # shared estimation functions (v0.4)
 
-RUN_PROGRAMMES <- c(4)          # <- programmes to process in this run
+if (!exists("RUN_PROGRAMMES")) RUN_PROGRAMMES <- c(4)   # or set RUN_PROGRAMMES <- c(...) in the console first
 
 start_run("07_estimate_A.R")
 require_decided("ESTIMATE", "MATCH", "OUTCOME")
@@ -205,7 +206,10 @@ for (p in RUN_PROGRAMMES) {
   d$bx <- floor(xy[, 1] / (E$block_km * 1000)); d$by <- floor(xy[, 2] / (E$block_km * 1000))
   d$x_m <- xy[, 1]; d$y_m <- xy[, 2]
 
-  runs <- E$runs[file.exists(file.path(DIR$results, "matched", P, paste0(E$runs, ".rds")))]
+  # Every matched run present (standard runs first, then group runs; D57); not the selection test.
+  found <- sub("\\.rds$", "", list.files(file.path(DIR$results, "matched", P), pattern = "\\.rds$"))
+  found <- setdiff(found, "C_selection")
+  runs <- c(intersect(E$runs, found), sort(setdiff(found, E$runs)))
   ALL <- list(); BOOT_NOTE <- list()
   set.seed(E$seed %||% (SEED + 7))
 

@@ -1,5 +1,6 @@
 # =============================================================================
 # 06_match.R  -  matched comparison land for every NCI cohort          (v0.3)
+# v0.6: extra analysis groups from config GROUPS (D57); RUN_PROGRAMMES may be set in the console.
 # v0.5: smd() and match_cohort() moved to R/estimation.R (no change in results).
 # v0.4: pre_covariates() moved to R/estimation.R (no change in results).
 # v0.3: comparison weights rescaled per cohort before pooling (bug fix, D48);
@@ -55,7 +56,7 @@ SCRIPT_DIR <- "Z:/NCI_2026/Scripts/Git/NCI_biodiversity_tool/base/programas_coun
 source(file.path(SCRIPT_DIR, "00_config.R"))
 source(file.path(SCRIPT_DIR, "R", "estimation.R"))
 
-RUN_PROGRAMMES <- c(4)          # <- programmes to process in this run
+if (!exists("RUN_PROGRAMMES")) RUN_PROGRAMMES <- c(4)   # or set RUN_PROGRAMMES <- c(...) in the console first
 
 for (pk in c("MatchIt", "cobalt"))
   if (!requireNamespace(pk, quietly = TRUE))
@@ -198,6 +199,22 @@ for (p in RUN_PROGRAMMES) {
     S$U <- run_match(d, P, "U_unprotected", umb, unprot, coh_U, TRUE, c(STATIC, HISTORY), OUTD, OUTR)
   if (length(coh_C))
     S$C <- run_match(d, P, "C_selection", nci, unprot, coh_C, FALSE, STATIC, OUTD, OUTR)
+  # Extra analysis groups (D57).
+  for (gname in names(GROUPS[[as.character(p)]])) {
+    g <- GROUPS[[as.character(p)]][[gname]]
+    base <- d[d$group == "nci" & !is.na(d$unit_year) &
+              (d$zone_class == "nci_specific" | (isTRUE(g$include_umbrella) & d$zone_class == "nci_umbrella_only")), ]
+    if (length(g$exclude_units)) base <- base[!slugify(base$unit_name) %in% slugify(g$exclude_units), ]
+    if (length(g$designation))   base <- base[base$designation_type %in% g$designation, ]
+    cg <- sort(unique(base$unit_year[base$unit_year <= MATCH$last_outcome_year]))
+    if (!nrow(base) || !length(cg)) { log_msg("    group ", gname, ": no NCI land"); next }
+    log_msg(sprintf("    group %s (%s): %d NCI points", gname, g$label, nrow(base)))
+    S[[paste0("G_", gname)]] <- run_match(d, P, paste0("A_unprotected_", gname), base, unprot, cg, TRUE,
+                                          c(STATIC, HISTORY), OUTD, OUTR)
+    if (p %in% SAMPLE$national_pa_programmes && nrow(natpa))
+      S[[paste0("GN_", gname)]] <- run_match(d, P, paste0("A_national_pa_", gname), base, natpa, cg, TRUE,
+                                             c(STATIC, HISTORY), OUTD, OUTR)
+  }
   summ <- do.call(rbind, Filter(Negate(is.null), S))
   write_output(summ, file.path(OUTD, "summary.csv"))
   log_msg(sprintf("\n  %s matching summary (%.1f min):", P, as.numeric(difftime(Sys.time(), t0, units = "mins"))))

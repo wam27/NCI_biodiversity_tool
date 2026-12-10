@@ -14,7 +14,7 @@
 # under any text encoding.
 # =============================================================================
 
-CONFIG_VERSION <- "0.12 (2026-12-09)"  # v0.12: SPILL block, 2,000 placebos (D54)
+CONFIG_VERSION <- "0.13 (2026-12-10)"  # v0.13: REPORT and GROUPS blocks (D56, D57)
 
 # ---- Locations ---------------------------------------------------------------
 ROOT     <- "Z:/NCI_2026"
@@ -257,6 +257,19 @@ PLACEBO <- list(
   min_unit_points = 30,    # units with fewer at-risk points: in the programme test only
   last_conf_year  = 2022,  # conversion counted up to the last confirmable year (D50)
   min_matched_seeds = 20   # D53: fewer seeds in the unit's 10-90% remoteness range -> use its full range
+)
+
+# ---- Extra analysis groups within a programme (D57) --------------------------------
+# Each group is matched as its own run (A_unprotected_<group>, and A_national_pa_<group>
+# where national PAs are a comparison), because comparison points cannot be split
+# between groups after matching. Units are named as in the NCI layer (Nombre);
+# designation as in config/nci_designation_types.csv.
+GROUPS <- list(
+  `3` = list(rest = list(label = "all units except ACUS Provincial de Pastaza (D33)",
+                         exclude_units = c("ACUS PROVINCIAL DE PASTAZA"))),
+  `5` = list(landscapes = list(label = "municipal multiple-use landscapes, incl. ACMUS Paltas umbrella land (D30)",
+                               designation = "multiple_use_landscape", include_umbrella = TRUE),
+             reserves   = list(label = "NCI private reserves (D30)", designation = "private_reserve"))
 )
 
 # ---- Spillover (step 9 of ANALYSIS_PLAN; D54) ---------------------------------------

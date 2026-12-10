@@ -21,7 +21,7 @@
 SCRIPT_DIR <- "Z:/NCI_2026/Scripts/Git/NCI_biodiversity_tool/base/programas_counterfactual"
 source(file.path(SCRIPT_DIR, "00_config.R"))
 
-RUN_PROGRAMMES <- c(4)          # <- programmes to summarise in this run
+if (!exists("RUN_PROGRAMMES")) RUN_PROGRAMMES <- c(4)   # or set RUN_PROGRAMMES <- c(...) in the console first
 
 start_run("10_results.R")
 require_decided("REPORT", "ESTIMATE", "MATCH")
@@ -123,6 +123,28 @@ for (p in RUN_PROGRAMMES) {
         md_table(data.frame(Check = checks$check, `NCI %` = fmt(checks$nci_rate_pct), `Expected %` = fmt(checks$counterfactual_rate_pct),
                             `Difference (pp)` = fmt(checks$effect_pp), `95% interval` = iv(checks$ci_low_pp, checks$ci_high_pp),
                             `Share avoided %` = fmt(checks$avoided_share_pct, 0), check.names = FALSE)), "")
+      # By group (D57): extra analysis groups defined in config GROUPS.
+      std <- c("A_unprotected", "A_unprotected_nobuffer", "A_unprotected_calipers", "A_unprotected_tier2",
+               "A_national_pa", "U_unprotected")
+      grp_runs <- setdiff(unique(EF$run), std)
+      if (length(grp_runs)) {
+        gl <- GROUPS[[as.character(p)]]
+        gt <- do.call(rbind, lapply(grp_runs, function(r) {
+          z <- pick(r, "conversion"); if (is.na(z$effect_pp)) return(NULL)
+          gname <- sub("^A_(unprotected|national_pa)_", "", r)
+          data.frame(Group = if (!is.null(gl[[gname]])) gl[[gname]]$label else gname,
+                     Comparison = if (grepl("national_pa", r)) "national protected areas" else "unprotected land",
+                     `NCI km2` = fmt(z$nci_area_km2, 0), `NCI %` = fmt(z$nci_rate_pct), `Expected %` = fmt(z$counterfactual_rate_pct),
+                     `Difference (pp)` = fmt(z$effect_pp), `95% interval` = iv(z$ci_low_pp, z$ci_high_pp),
+                     `Share avoided %` = fmt(z$avoided_share_pct, 0), check.names = FALSE)
+        }))
+        if (!is.null(gt) && nrow(gt)) {
+          L <- c(L, "### By group", "", md_table(gt), "")
+          for (i in seq_len(nrow(gt))) claim(paste0("group_", i), sprintf("%s vs %s: %s percentage points %s.",
+            gt$Group[i], gt$Comparison[i], gt$`Difference (pp)`[i], gt$`95% interval`[i]),
+            list(eff = gt$`Difference (pp)`[i]), F$effects, paste0("run=", grp_runs[i], "; outcome=conversion; by_2024; all cohorts"))
+        }
+      }
       # Event time: last year not resting mostly on poorly balanced cohorts.
       et <- EF[EF$run == "A_unprotected" & EF$outcome == "conversion" & EF$summary == "event_time", ]
       okh <- et$horizon[!is.na(et$share_from_poorly_balanced_pct) & et$share_from_poorly_balanced_pct <= 50 & et$nci_area_km2 > 0]

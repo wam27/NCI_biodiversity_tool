@@ -34,7 +34,7 @@ SCRIPT_DIR <- "Z:/NCI_2026/Scripts/Git/NCI_biodiversity_tool/base/programas_coun
 source(file.path(SCRIPT_DIR, "00_config.R"))
 source(file.path(SCRIPT_DIR, "R", "estimation.R"))
 
-RUN_PROGRAMMES <- c(4)          # <- programmes to process in this run
+if (!exists("RUN_PROGRAMMES")) RUN_PROGRAMMES <- c(4)   # or set RUN_PROGRAMMES <- c(...) in the console first
 
 start_run("07_selection_C.R")
 require_decided("ESTIMATE", "MATCH", "OUTCOME")
